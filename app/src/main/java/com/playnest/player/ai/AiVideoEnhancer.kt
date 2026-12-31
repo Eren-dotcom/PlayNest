@@ -78,7 +78,7 @@ class AiVideoEnhancer(private val context: Context) {
         var decoder: MediaCodec? = null
         var encoder: VideoEncoder? = null
         try {
-            extractor.setDataSource(context, sourceUri)
+            extractor.setDataSource(context, sourceUri, null)
             val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
                     ?.startsWith("video/") == true

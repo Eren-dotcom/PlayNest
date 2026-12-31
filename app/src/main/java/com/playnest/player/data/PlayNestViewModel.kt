@@ -45,11 +45,11 @@ data class SubtitleLoadResult(
     val error: String? = null,
 )
 
-class PlayNestViewModel(application: Application) : AndroidViewModel(application) {
-    private val dao = PlayNestDatabaseProvider.get(application).mediaDao()
-    private val repository = MediaLibraryRepository(application, dao)
-    private val modelStore = AiModelStore(application)
-    private val whisperDownloader = WhisperModelDownloader(application)
+class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
+    private val dao = PlayNestDatabaseProvider.get(app).mediaDao()
+    private val repository = MediaLibraryRepository(app, dao)
+    private val modelStore = AiModelStore(app)
+    private val whisperDownloader = WhisperModelDownloader(app)
     private val aiCancellation = AtomicBoolean(false)
     private val _importing = MutableStateFlow(false)
     private val _libraryMessage = MutableStateFlow<String?>(null)
@@ -239,12 +239,12 @@ class PlayNestViewModel(application: Application) : AndroidViewModel(application
             captionSourceId = item.id,
         )
         val output = File(
-            application.filesDir,
+            app.filesDir,
             "ai/captions/${UUID.randomUUID()}.srt",
         )
         launchAiTask("Generating offline captions…", "AI captions ready") {
             val result = withContext(Dispatchers.IO) {
-                OfflineCaptioner(application).generate(
+                OfflineCaptioner(app).generate(
                     sourceUri = Uri.parse(item.uri),
                     model = model,
                     outputFile = output,
@@ -280,12 +280,12 @@ class PlayNestViewModel(application: Application) : AndroidViewModel(application
             enhancedSourceId = item.id,
         )
         val output = File(
-            application.filesDir,
+            app.filesDir,
             "ai/enhanced/${UUID.randomUUID()}.mp4",
         )
         launchAiTask("Enhancing video offline…", "Enhanced video ready") {
             val result = withContext(Dispatchers.IO) {
-                AiVideoEnhancer(application).enhance(
+                AiVideoEnhancer(app).enhance(
                     sourceUri = Uri.parse(item.uri),
                     model = model,
                     outputFile = output,

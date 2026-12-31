@@ -36,7 +36,7 @@ object PcmAudioExtractor {
         }
 
         try {
-            extractor.setDataSource(context, sourceUri)
+            extractor.setDataSource(context, sourceUri, null)
             val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
                     ?.startsWith("audio/") == true

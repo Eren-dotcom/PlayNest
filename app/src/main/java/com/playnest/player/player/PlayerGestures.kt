@@ -33,8 +33,8 @@ class PlayerGestures(
     private val detector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(event: MotionEvent?): Boolean {
-                if (enabled && event != null) {
+            override fun onDown(event: MotionEvent): Boolean {
+                if (enabled) {
                     verticalSide = if (PlayerGestureMath.isBrightnessSide(event.x, surfaceWidth)) {
                         VerticalSide.BRIGHTNESS
                     } else {
@@ -44,19 +44,19 @@ class PlayerGestures(
                 return true
             }
 
-            override fun onSingleTapConfirmed(event: MotionEvent?): Boolean {
+            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
                 if (enabled) onTap()
                 return true
             }
 
-            override fun onDoubleTap(event: MotionEvent?): Boolean {
+            override fun onDoubleTap(event: MotionEvent): Boolean {
                 if (enabled) onDoubleTap()
                 return true
             }
 
             override fun onScroll(
                 initialEvent: MotionEvent?,
-                currentEvent: MotionEvent?,
+                currentEvent: MotionEvent,
                 distanceX: Float,
                 distanceY: Float,
             ): Boolean {

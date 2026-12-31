@@ -28,7 +28,7 @@ internal object SampleMuxer {
         val enhanced = MediaExtractor()
         var muxer: MediaMuxer? = null
         try {
-            source.setDataSource(context, sourceUri)
+            source.setDataSource(context, sourceUri, null)
             enhanced.setDataSource(videoOnly.absolutePath)
             val audioTrack = (0 until source.trackCount).firstOrNull { index ->
                 source.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
@@ -120,7 +120,7 @@ internal object SampleMuxer {
             }
             val current = buffer
             if (current == null || current.capacity() < sampleSize) {
-                buffer = ByteBuffer.allocate(sampleSize.coerceAtLeast(64 * 1024))
+                buffer = ByteBuffer.allocate(sampleSize.toInt().coerceAtLeast(64 * 1024))
             }
             val target = buffer ?: throw IOException("Cannot allocate sample buffer")
             // readSampleData writes at the supplied offset but does not reset a previous limit.

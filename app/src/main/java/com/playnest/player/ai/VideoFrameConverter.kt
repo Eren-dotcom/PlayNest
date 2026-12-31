@@ -166,8 +166,11 @@ object VideoFrameConverter {
 
     fun selectEncoderColorFormat(): EncoderColorFormat {
         val mime = "video/avc"
-        val info = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
-            .findEncoderForType(mime)
+        val codecList = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+        val encoderName = codecList.findEncoderForFormat(
+            android.media.MediaFormat.createVideoFormat(mime, 1280, 720),
+        ) ?: throw IOException("This device has no H.264 encoder")
+        val info = codecList.codecInfos.firstOrNull { it.name == encoderName }
             ?: throw IOException("This device has no H.264 encoder")
         val capabilities = info.getCapabilitiesForType(mime)
         val supported = capabilities.colorFormats.toSet()

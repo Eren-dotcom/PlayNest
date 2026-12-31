@@ -53,7 +53,7 @@ class AudioEffects(context: Context) {
         try {
             loudnessEnhancer = LoudnessEnhancer(newSessionId)
             loudnessSupported = true
-            runCatching { loudnessEnhancer?.setTargetGain(desiredLoudnessDb) }
+            runCatching { loudnessEnhancer?.setTargetGain((desiredLoudnessDb * 100).toInt()) }
                 .onFailure { message = "The device rejected the loudness setting" }
         } catch (_: Exception) {
             loudnessSupported = false
@@ -76,7 +76,7 @@ class AudioEffects(context: Context) {
         if (loudnessEnhancer == null || !loudnessSupported) {
             message = "Loudness enhancement is unavailable on this device"
         } else {
-            runCatching { loudnessEnhancer?.setTargetGain(desiredLoudnessDb) }
+            runCatching { loudnessEnhancer?.setTargetGain((desiredLoudnessDb * 100).toInt()) }
                 .onFailure { message = "The device rejected the loudness setting" }
         }
         publishState()
@@ -98,7 +98,7 @@ class AudioEffects(context: Context) {
         desiredEqualizerEnabled = false
         desiredBassBoostDb = 0f
         message = null
-        runCatching { loudnessEnhancer?.setTargetGain(0f) }
+        runCatching { loudnessEnhancer?.setTargetGain(0) }
             .onFailure { message = "The device could not reset loudness enhancement" }
         if (equalizer != null) {
             runCatching { equalizer?.enabled = false }
@@ -135,8 +135,8 @@ class AudioEffects(context: Context) {
                 }
             }
             val band = selectedBand.toShort()
-            val range = effect.getBandLevelRange(band)
-            val level = (desiredBassBoostDb / 12f * range[1]).toShort()
+            val range = effect.getBandLevelRange()
+            val level = (desiredBassBoostDb / 12f * range[1]).toInt().toShort()
             val boundedLevel = if (level < range[0]) range[0] else if (level > range[1]) range[1] else level
             effect.setBandLevel(band, boundedLevel)
         } catch (_: Exception) {

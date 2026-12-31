@@ -510,11 +510,8 @@ fun PlayerScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        when {
-                            snapshot.errorMessage != null -> snapshot.errorMessage
-                            snapshot.warning != null -> snapshot.warning
-                            else -> "Hardware decode with software fallback"
-                        },
+                        snapshot.errorMessage ?: snapshot.warning
+                            ?: "Hardware decode with software fallback",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (snapshot.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
