@@ -127,7 +127,8 @@ dependencies {
 
     implementation("androidx.room:room-runtime:2.6.1")
     // All-codec fallback engine (libVLC) for formats Media3 cannot decode.
-    implementation("org.videolan.android:libvlc-all:3.7.8")
+    // 3.7.8 requires compileSdk 36; 3.6.5 is the last line compatible with SDK 34.
+    implementation("org.videolan.android:libvlc-all:3.6.5")
     // Offline subtitle translation (dual subtitles).
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("androidx.room:room-ktx:2.6.1")
