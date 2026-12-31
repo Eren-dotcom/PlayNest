@@ -1,6 +1,6 @@
 import java.io.File
 import java.net.URL
-import MessageDigest
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
