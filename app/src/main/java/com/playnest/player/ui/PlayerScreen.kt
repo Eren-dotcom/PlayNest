@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.LayoutInflater
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -406,17 +406,19 @@ fun PlayerScreen(
         } ?: emptyList()
     }
     val secondText = secondCues.joinToString("\n") { it.text }
+    // One ML Kit client reused across cues (not recreated per caption).
+    val subtitleTranslator = remember(appSettings.wifiOnlyDownloads) {
+        SubtitleTranslator(wifiOnly = appSettings.wifiOnlyDownloads)
+    }
+    DisposableEffect(subtitleTranslator) {
+        onDispose { subtitleTranslator.close() }
+    }
     LaunchedEffect(secondText, translateSecond) {
         if (!translateSecond || secondText.isBlank()) {
             translatedSecondText = null
             return@LaunchedEffect
         }
-        val translator = SubtitleTranslator()
-        try {
-            translatedSecondText = translator.translate(secondText)
-        } finally {
-            translator.close()
-        }
+        translatedSecondText = subtitleTranslator.translate(secondText)
     }
 
     val seekAdjacentCue: (Int) -> Unit = { direction ->
@@ -456,18 +458,19 @@ fun PlayerScreen(
     }
 
     var seekPreviewDelta by remember { mutableStateOf<Long?>(null) }
-    var skipAccumulated by remember { mutableStateOf(0L) }
-    var skipDirection by remember { mutableStateOf(0) }
     var speedBeforeLongPress by remember { mutableStateOf<Float?>(null) }
     var lastLiveSeekMs by remember { mutableStateOf(0L) }
     val latestPosition = rememberUpdatedState(snapshot.currentPositionMs)
     val latestDuration = rememberUpdatedState(snapshot.durationMs)
     val latestSpeed = rememberUpdatedState(snapshot.playbackSpeed)
-    LaunchedEffect(skipAccumulated) {
-        if (skipAccumulated != 0L) {
-            delay(900L)
-            skipAccumulated = 0L
-            skipDirection = 0
+    // Kids Lock must also block system Back, and partial unlock taps expire.
+    BackHandler(enabled = kidsLock) {
+        gestureFeedback = "Kids Lock: tap 5 times to unlock"
+    }
+    LaunchedEffect(kidsUnlockProgress, kidsLock) {
+        if (kidsLock && kidsUnlockProgress in 1..4) {
+            delay(3_000L)
+            kidsUnlockProgress = 0
         }
     }
     // Polish: controls auto-hide while playing; feedback messages fade out.
@@ -494,17 +497,6 @@ fun PlayerScreen(
             },
             onVolumeChange = { volume ->
                 gestureFeedback = "Volume ${(volume * 100f).toInt()}%"
-            },
-            onDoubleTapSide = { direction ->
-                if (skipDirection != direction) {
-                    skipDirection = direction
-                    skipAccumulated = 0L
-                }
-                skipAccumulated += direction * 10_000L
-                connection.seekBy(direction * 10_000L)
-                val seconds = (skipAccumulated / 1000L).toInt()
-                gestureFeedback = if (seconds > 0) "⏩ +${seconds}s" else "⏪ ${seconds}s"
-                controlsVisibleState.value = true
             },
             onSeekPreview = { delta ->
                 seekPreviewDelta = delta
@@ -857,7 +849,7 @@ fun PlayerScreen(
                         resizeMode = modes[(currentIndex + 1) % modes.size]
                         gestureFeedback = resizeModeLabel(resizeMode)
                     }) {
-                        Icon(Icons.Filled.Fullscreen, contentDescription = "Resize mode", tint = Color.White, modifier = Modifier.size(27.dp))
+                        Icon(Icons.Filled.AspectRatio, contentDescription = "Resize mode", tint = Color.White, modifier = Modifier.size(27.dp))
                     }
                     IconButton(onClick = { panel = PlayerPanel.MORE }) {
                         Icon(Icons.Filled.Settings, contentDescription = "Playback settings", tint = Color.White, modifier = Modifier.size(27.dp))
@@ -1005,11 +997,13 @@ fun PlayerScreen(
                         appSettings.useVlcEngine,
                     ) {
                         val next = !appSettings.useVlcEngine
+                        // Pause Media3 first so both engines never play at once.
+                        if (next) connection.pause()
                         viewModel.updateSettings { it.copy(useVlcEngine = next) }
                         gestureFeedback = if (next) {
-                            "VLC all-codec engine on — go back and reopen the video"
+                            "VLC all-codec engine on"
                         } else {
-                            "VLC engine off — back to normal player"
+                            "VLC engine off — reopen the video for the normal player"
                         }
                     }
                     PlayerChip(Icons.Filled.Bookmark, "Bookmark") { bookmarkOpen = true }
@@ -1020,7 +1014,7 @@ fun PlayerScreen(
                     ) { item?.let { viewModel.toggleFavorite(it) } }
                     PlayerChip(Icons.Filled.Info, "Information") { infoOpen = true }
                     PlayerChip(Icons.Filled.Share, "Share") {
-                        item?.let { shareVideo(context, it) }
+                        item?.let { pipMessage = shareVideo(context, it) }
                     }
                     PlayerChip(Icons.Filled.Edit, "Rename") { renameOpen = true }
                     PlayerChip(Icons.Filled.Info, "Help") { helpOpen = true }
@@ -1194,7 +1188,7 @@ fun PlayerScreen(
                             onCheckedChange = { translateSecond = it },
                         )
                         Text(
-                            " Translate second subtitle to Hindi (offline, model downloads once)",
+                            " Translate second subtitle to Hindi (Google ML Kit model downloads once, Wi-Fi only if set; then offline)",
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
@@ -2181,6 +2175,23 @@ private fun savePlayerScreenshot(
         ?: return "Screenshot failed — no frame yet"
     return try {
         val name = "PlayNest-${System.currentTimeMillis()}.jpg"
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            // Android 8/9: MediaStore RELATIVE_PATH does not exist and public
+            // Pictures needs a permission flow; app-specific storage always works.
+            val dir = java.io.File(
+                context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: context.filesDir,
+                "PlayNest",
+            ).apply { mkdirs() }
+            val file = java.io.File(dir, name)
+            val written = file.outputStream().use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            return if (written) {
+                "Screenshot saved to ${file.absolutePath}"
+            } else {
+                "Screenshot failed — could not write the image"
+            }
+        }
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
             put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -2206,16 +2217,23 @@ private fun savePlayerScreenshot(
 }
 
 
-private fun shareVideo(context: android.content.Context, item: MediaItemEntity) {
-    runCatching {
+private fun shareVideo(context: android.content.Context, item: MediaItemEntity): String {
+    return try {
         val uri = android.net.Uri.parse(item.uri)
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-            type = "video/*"
+            type = context.contentResolver.getType(uri) ?: "video/*"
             putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            // Grant via ClipData too: many targets only honour the clip grant.
+            clipData = android.content.ClipData.newUri(
+                context.contentResolver, item.name, uri,
+            )
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(
             android.content.Intent.createChooser(intent, "Share video"),
         )
+        "Choose an app to share with"
+    } catch (error: Exception) {
+        "Share failed: ${error.message ?: "no app could open this file"}"
     }
 }

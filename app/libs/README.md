@@ -1,6 +1,6 @@
 # Offline AI build prerequisite
 
-`app/build.gradle.kts` fetches the official Sherpa ONNX 2.0.4 Android AAR into this directory before Android compilation when it is absent. This is a build-time dependency. PlayNest requests `INTERNET` only for the optional in-app Whisper model downloads; it does not download videos or subtitle files at runtime.
+`app/build.gradle.kts` fetches the official Sherpa ONNX 2.0.4 Android AAR into this directory before Android compilation when it is absent. This is a build-time dependency. PlayNest requests `INTERNET` only for optional model downloads (Whisper, and Google ML Kit translation when enabled); it does not download videos or subtitle files at runtime. If this AAR is present with the pinned hash, the build never re-fetches it, so a cached copy makes the build offline-safe.
 
 - Artifact: `sherpa-onnx-2.0.4.aar`
 - Source: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar

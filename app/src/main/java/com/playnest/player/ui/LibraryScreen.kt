@@ -2,7 +2,10 @@
 
 package com.playnest.player.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -75,6 +78,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.playnest.player.data.LibrarySort
 import com.playnest.player.data.MediaItemEntity
@@ -88,7 +92,7 @@ import java.util.Locale
 
 enum class HomeFilter(val label: String) {
     ALL("All"), RECENT("Recent"), WATCHED("Watched"),
-    DOWNLOADS("Downloads"), FOLDERS("Folders"), FAVORITES("Favorites"),
+    DOWNLOADS("Imported"), FOLDERS("Folders"), FAVORITES("Favorites"),
 }
 
 fun sortedItems(items: List<MediaItemEntity>, sort: LibrarySort): List<MediaItemEntity> =
@@ -126,18 +130,28 @@ fun LibraryScreen(
     val scanPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        if (grants.values.any { it }) {
+        // Proceed when video access (full or Android 14 partial "selected"
+        // access) or legacy storage was granted. Otherwise still run the
+        // scan so the user gets an honest permission error, not silence.
+        val videoGranted = grants[android.Manifest.permission.READ_MEDIA_VIDEO] == true ||
+            grants[android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED] == true ||
+            grants[android.Manifest.permission.READ_EXTERNAL_STORAGE] == true
+        if (videoGranted || grants.isNotEmpty()) {
             viewModel.scanDeviceMedia()
         }
     }
     fun launchScan() {
-        val permissions = if (android.os.Build.VERSION.SDK_INT >= 33) {
-            arrayOf(
+        val permissions = when {
+            android.os.Build.VERSION.SDK_INT >= 34 -> arrayOf(
+                android.Manifest.permission.READ_MEDIA_VIDEO,
+                android.Manifest.permission.READ_MEDIA_AUDIO,
+                android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            )
+            android.os.Build.VERSION.SDK_INT >= 33 -> arrayOf(
                 android.Manifest.permission.READ_MEDIA_VIDEO,
                 android.Manifest.permission.READ_MEDIA_AUDIO,
             )
-        } else {
-            arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            else -> arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
         }
         scanPermission.launch(permissions)
     }
@@ -825,9 +839,15 @@ fun MediaRow(
 
 @Composable
 fun VideoThumbnail(item: MediaItemEntity, modifier: Modifier = Modifier) {
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, item.thumbnailPath) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.thumbnailPath) {
         value = withContext(Dispatchers.IO) {
-            runCatching { item.thumbnailPath?.let { BitmapFactory.decodeFile(it) } }.getOrNull()
+            // Cached file first; if it was cleared (or never generated, e.g.
+            // older scanned rows), regenerate it so tiles never stay grey.
+            val cached = item.thumbnailPath?.let { path ->
+                runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+            }
+            cached ?: regenerateThumbnail(context, item)
         }
     }
     Box(
@@ -906,4 +926,42 @@ fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
     bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
     else -> "$bytes B"
+}
+
+/** Regenerates a missing thumbnail from the video itself and caches it. */
+private fun regenerateThumbnail(
+    context: android.content.Context,
+    item: MediaItemEntity,
+): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    var frame: Bitmap? = null
+    var scaled: Bitmap? = null
+    return try {
+        retriever.setDataSource(context, Uri.parse(item.uri))
+        frame = retriever.getFrameAtTime(0L)
+        val source = frame ?: return null
+        val scale = minOf(320f / source.width, 180f / source.height)
+        val width = (source.width * scale).toInt().coerceAtLeast(1)
+        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        val scaledBitmap = Bitmap.createScaledBitmap(source, width, height, true)
+        scaled = scaledBitmap
+        runCatching {
+            val directory = java.io.File(context.filesDir, "thumbnails").apply { mkdirs() }
+            val output = java.io.File(
+                directory,
+                "${java.util.UUID.nameUUIDFromBytes(item.uri.toByteArray())}.jpg",
+            )
+            output.outputStream().use { stream ->
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+            }
+        }
+        scaledBitmap
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    } finally {
+        if (frame != null && scaled !== frame) runCatching { frame.recycle() }
+        runCatching { retriever.release() }
+    }
 }

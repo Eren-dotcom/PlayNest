@@ -109,13 +109,24 @@ fun VlcPlayerScreen(
             runCatching {
                 val player2 = mediaPlayer
                 if (player2 != null) {
-                    viewModel.updatePosition(item, player2.time.coerceAtLeast(0L))
+                    // Never overwrite a saved position with 0 after an error.
+                    val pos = runCatching { player2.time }.getOrDefault(0L)
+                    if (pos > 0L) viewModel.updatePosition(item, pos)
                     player2.stop()
                     player2.detachViews()
                     player2.release()
                 }
             }
-            runCatching { fileDescriptor?.close() }
+            // FD lifetime: libVLC demuxer reads are async, so closing the FD
+            // immediately after release() can be a native use-after-close.
+            // Close it on a short delay, after native teardown settles.
+            val pfd = fileDescriptor
+            if (pfd != null) {
+                Thread {
+                    runCatching { Thread.sleep(2_000L) }
+                    runCatching { pfd.close() }
+                }.apply { isDaemon = true }.start()
+            }
             runCatching { libVlc?.release() }
         }
     }
@@ -138,7 +149,7 @@ fun VlcPlayerScreen(
             AndroidView(
                 factory = { ctx ->
                     VLCVideoLayout(ctx).also { layout ->
-                        runCatching { mediaPlayer.attachViews(layout, null, false, false) }
+                        runCatching { mediaPlayer.attachViews(layout, null, true, false) }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -149,24 +160,25 @@ fun VlcPlayerScreen(
             Modifier.fillMaxWidth().padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = {
+                val pos = runCatching { mediaPlayer?.time ?: 0L }.getOrDefault(0L)
+                if (pos > 0L) viewModel.updatePosition(item, pos)
+                onBack()
+            }) {
                 Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Column(Modifier.weight(1f)) {
                 Text(item.name, color = Color.White, maxLines = 1)
                 Text(
-                    "VLC all-codec engine • ${settings.decoderMode.name.replace('_', '+')}",
+                    "VLC all-codec engine • ${settings.decoderMode.name.replace('_', '+')} • embedded subtitles",
                     color = Color(0xFFBDBDBD),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             TextButton(onClick = {
-                speed = when (speed) {
-                    1f -> 1.5f
-                    1.5f -> 2f
-                    2f -> 0.5f
-                    else -> 1f
-                }
+                val steps = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
+                val index = steps.indexOf(speed).takeIf { it >= 0 } ?: 3
+                speed = steps[(index + 1) % steps.size]
                 runCatching { mediaPlayer?.rate = speed }
             }) { Text("${speed}×", color = Color.White) }
         }

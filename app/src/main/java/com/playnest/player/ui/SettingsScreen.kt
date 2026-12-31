@@ -1,10 +1,5 @@
 package com.playnest.player.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +26,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
@@ -61,7 +55,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.playnest.player.BuildConfig
 import com.playnest.player.data.AppearanceMode
 import com.playnest.player.data.DecoderMode
@@ -85,12 +78,6 @@ fun SettingsScreen(
     val appBytes by produceState(initialValue = 0L, page) {
         value = viewModel.appStorageBytes()
     }
-    val notificationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        viewModel.updateSettings { it.copy(notifications = granted) }
-    }
-
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -140,31 +127,6 @@ fun SettingsScreen(
                         Icons.Filled.Storage, "Storage",
                         formatBytes(libraryBytes + appBytes),
                     ) { page = SettingsPage.STORAGE }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                    ) {
-                        Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(24.dp))
-                        Text("Notifications", fontSize = 16.sp, modifier = Modifier.padding(start = 16.dp).weight(1f))
-                        Switch(
-                            checked = settings.notifications,
-                            onCheckedChange = { enabled ->
-                                if (enabled && Build.VERSION.SDK_INT >= 33 &&
-                                    ContextCompat.checkSelfPermission(
-                                        context, Manifest.permission.POST_NOTIFICATIONS,
-                                    ) != PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    viewModel.updateSettings { it.copy(notifications = enabled) }
-                                }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
-                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
                     SettingsRow(Icons.Filled.Lock, "Privacy", null) { page = SettingsPage.PRIVACY }
                     SettingsRow(Icons.Filled.HelpOutline, "Support", null) { page = SettingsPage.SUPPORT }
@@ -360,7 +322,9 @@ fun SettingsScreen(
                     ) { value -> viewModel.updateSettings { it.copy(wifiOnlyDownloads = value) } }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        "Only the optional Whisper AI caption model is ever downloaded. " +
+                        "Downloads are only: the optional Whisper AI caption model, and " +
+                            "the ML Kit Hindi translation model (from Google) when you turn " +
+                            "on dual-subtitle translation. Both respect Wi-Fi only above. " +
                             "Videos and subtitles are never downloaded or uploaded.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -411,8 +375,12 @@ fun SettingsScreen(
                     Text(
                         "PlayNest is local-first.\n\n" +
                             "• Videos and subtitles stay on this device — never uploaded.\n" +
-                            "• No account, no ads, no tracking.\n" +
-                            "• The only network use is the optional Whisper AI model download you start yourself.\n" +
+                            "• No account and no ads. PlayNest itself collects no analytics.\n" +
+                            "• Network use is only model downloads you start: the optional " +
+                            "Whisper AI caption model, and Google's ML Kit Hindi translation " +
+                            "model when you enable dual-subtitle translation. ML Kit is a " +
+                            "Google library and includes Google's data-transport component, " +
+                            "which may send Google basic diagnostics.\n" +
                             "• AI captions and AI enhancement run fully offline on your phone.\n" +
                             "• Removing a video from the library never deletes the original file.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -436,10 +404,20 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("View last crash report") }
+                    Spacer(Modifier.height(10.dp))
+                    var crashCleared by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching { crashFile.delete() }
+                            crashText = null
+                            crashCleared = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (crashCleared) "Crash log cleared" else "Clear crash log") }
                     Spacer(Modifier.height(16.dp))
                     Text("Quick help", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "• Video not playing? Some AVI/WMV/RM files use codecs Android cannot decode — try MP4/MKV/WebM.\n" +
+                        "• Video not playing? Turn on the VLC Engine chip in the player for AVI/WMV/RM/DTS files. Note: the VLC engine shows embedded subtitles only; dual subtitles need the normal player.\n" +
                             "• No subtitles? Open the video → Subtitles → load an SRT/VTT file, or generate AI captions.\n" +
                             "• Enhance greyed out? Import a super-resolution ONNX model in the Enhance panel first; " +
                             "display look effects work without any model.\n" +

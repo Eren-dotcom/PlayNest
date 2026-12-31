@@ -54,6 +54,20 @@ class MainActivity : ComponentActivity() {
         // PlayNest deliberately accepts local content/file documents only. URLs are not a
         // streaming or download feature and are rejected here.
         if (!LocalMediaUri.isSupported(uri)) return
+        // Only accept intents that actually carry a media type and, for
+        // content URIs, a read grant (flag or ClipData). A bare VIEW intent
+        // from another app must not push arbitrary URIs into the library.
+        val type = intent.type
+        if (type != null && !type.startsWith("video/") && !type.startsWith("audio/")) return
+        if (uri.scheme == "content") {
+            val hasGrantFlag =
+                intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+            val clip = intent.clipData
+            val inClipData = clip != null && (0 until clip.itemCount).any {
+                clip.getItemAt(it).uri == uri
+            }
+            if (!hasGrantFlag && !inClipData) return
+        }
         if (uri.scheme == "content") {
             runCatching {
                 contentResolver.takePersistableUriPermission(

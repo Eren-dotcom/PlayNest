@@ -9,13 +9,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
- * Offline subtitle translation with ML Kit. The language model downloads once
- * (small, on Wi-Fi by default conditions are not enforced here), then all
- * translation happens on-device with no network.
+ * Offline subtitle translation with ML Kit. Google's language model downloads
+ * once (Wi-Fi only when [wifiOnly] is set, matching Settings → Downloads),
+ * then translation happens on-device. ML Kit is a Google library; this is
+ * disclosed in Settings → Privacy.
  */
 class SubtitleTranslator(
     sourceLanguage: String = TranslateLanguage.ENGLISH,
     targetLanguage: String = TranslateLanguage.HINDI,
+    private val wifiOnly: Boolean = true,
 ) {
     private val translator: Translator = Translation.getClient(
         TranslatorOptions.Builder()
@@ -29,7 +31,10 @@ class SubtitleTranslator(
     suspend fun ensureModel(): Boolean {
         if (ready) return true
         val ok = suspendCancellableCoroutine<Boolean> { continuation ->
-            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+            val conditions = DownloadConditions.Builder().apply {
+                if (wifiOnly) requireWifi()
+            }.build()
+            translator.downloadModelIfNeeded(conditions)
                 .addOnSuccessListener { if (continuation.isActive) continuation.resume(true) }
                 .addOnFailureListener { if (continuation.isActive) continuation.resume(false) }
         }

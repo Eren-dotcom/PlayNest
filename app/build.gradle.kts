@@ -9,14 +9,24 @@ plugins {
 }
 
 val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-2.0.4.aar")
+val sha256Of: (File) -> String = { file ->
+    MessageDigest.getInstance("SHA-256")
+        .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+}
 val fetchSherpaOnnx by tasks.registering {
     val destination = sherpaOnnxAar
     val expectedSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
     val sourceUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
     outputs.file(destination)
-    onlyIf { !destination.asFile.exists() }
+    // Offline-safe: a present AAR with the pinned hash is never re-fetched,
+    // so a cached/vendored copy (see app/libs/README.md) builds with no network.
+    onlyIf {
+        val existing = destination.asFile
+        !existing.exists() || sha256Of(existing) != expectedSha256
+    }
     doLast {
         val file = destination.asFile
+        if (file.exists() && sha256Of(file) == expectedSha256) return@doLast
         file.parentFile.mkdirs()
         val temporary = File(file.parentFile, "${file.name}.tmp")
         try {
@@ -26,10 +36,15 @@ val fetchSherpaOnnx by tasks.registering {
             }.getInputStream().use { input ->
                 temporary.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
             }
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(temporary.readBytes()).joinToString("") { "%02x".format(it) }
-            check(digest == expectedSha256) { "Sherpa ONNX checksum mismatch" }
+            check(sha256Of(temporary) == expectedSha256) { "Sherpa ONNX checksum mismatch" }
             check(temporary.renameTo(file)) { "Cannot install Sherpa ONNX AAR" }
+        } catch (error: Exception) {
+            throw org.gradle.api.GradleException(
+                "Could not fetch Sherpa ONNX AAR from $sourceUrl (${error.message}). " +
+                    "For an offline build, place sherpa-onnx-2.0.4.aar with SHA-256 " +
+                    "$expectedSha256 in app/libs/ first (see app/libs/README.md).",
+                error,
+            )
         } finally {
             temporary.delete()
         }
@@ -50,8 +65,8 @@ android {
         applicationId = "com.playnest.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "2.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phone ABIs only: x86/x86_64 native AI libs roughly double the APK size.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

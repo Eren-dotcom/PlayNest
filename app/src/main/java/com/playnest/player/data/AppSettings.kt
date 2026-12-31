@@ -13,7 +13,6 @@ data class AppSettings(
     val subtitleLanguage: String = "",
     val captionSizeSp: Int = 18,
     val wifiOnlyDownloads: Boolean = true,
-    val notifications: Boolean = true,
     val sort: LibrarySort = LibrarySort.NAME,
     val hiddenPlayerChips: String = "",
     val seekSensitivity: Float = 1f,
@@ -37,7 +36,6 @@ class AppSettingsStore(context: Context) {
         subtitleLanguage = prefs.getString("subtitle_language", "") ?: "",
         captionSizeSp = prefs.getInt("caption_size", 18).coerceIn(12, 32),
         wifiOnlyDownloads = prefs.getBoolean("wifi_only", true),
-        notifications = prefs.getBoolean("notifications", true),
         hiddenPlayerChips = prefs.getString("hidden_player_chips", "") ?: "",
         seekSensitivity = prefs.getFloat("seek_sensitivity", 1f).coerceIn(0.25f, 3f),
         liveSwipeSeek = prefs.getBoolean("live_swipe_seek", false),
@@ -59,7 +57,6 @@ class AppSettingsStore(context: Context) {
             .putString("subtitle_language", settings.subtitleLanguage)
             .putInt("caption_size", settings.captionSizeSp)
             .putBoolean("wifi_only", settings.wifiOnlyDownloads)
-            .putBoolean("notifications", settings.notifications)
             .putString("sort", settings.sort.name)
             .putString("hidden_player_chips", settings.hiddenPlayerChips)
             .putFloat("seek_sensitivity", settings.seekSensitivity)

@@ -18,10 +18,12 @@ class PlayNestApplication : Application() {
             runCatching {
                 val dir = File(filesDir, "crash").apply { mkdirs() }
                 val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
+                // Cap the log so it can never grow unbounded on-device.
+                val capped = trace.take(16_000)
                 File(dir, "latest.txt").writeText(
                     "Time: ${java.util.Date()}\nThread: ${thread.name}\n" +
                         "Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} " +
-                        "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n\n$trace",
+                        "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n\n$capped",
                 )
             }
             if (previous != null) {

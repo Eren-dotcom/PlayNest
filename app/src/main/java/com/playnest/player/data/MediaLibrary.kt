@@ -231,8 +231,12 @@ class MediaLibraryRepository(
      * SD card and USB volumes Android has indexed) and adds anything new.
      * Existing rows keep position/favorite (INSERT IGNORE). No files are copied.
      */
-    suspend fun scanDeviceMedia(): Int = withContext(Dispatchers.IO) {
+    data class ScanResult(val added: Int, val warning: String? = null)
+
+    suspend fun scanDeviceMedia(): ScanResult = withContext(Dispatchers.IO) {
         var added = 0
+        var successfulQueries = 0
+        val failures = mutableListOf<String>()
         val collections = listOf(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true,
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to false,
@@ -247,11 +251,13 @@ class MediaLibraryRepository(
                 projection += MediaStore.MediaColumns.DURATION
                 projection += MediaStore.MediaColumns.RELATIVE_PATH
             }
-            runCatching {
-                context.contentResolver.query(
+            try {
+                val cursor = context.contentResolver.query(
                     collection, projection.toTypedArray(), null, null,
                     MediaStore.MediaColumns.DATE_MODIFIED + " DESC",
-                )?.use { cursor ->
+                ) ?: throw IllegalStateException("MediaStore returned no cursor")
+                successfulQueries++
+                cursor.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                     val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
@@ -280,15 +286,37 @@ class MediaLibraryRepository(
                                 } else {
                                     0L
                                 },
-                                thumbnailPath = null,
+                                // Same thumbnail generation as import (videos only).
+                                thumbnailPath = if (isVideoCollection) {
+                                    before?.thumbnailPath ?: createThumbnail(uri)
+                                } else {
+                                    null
+                                },
                             ),
                         )
                         if (before == null) added++
                     }
                 }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: SecurityException) {
+                failures += if (isVideoCollection) "videos" else "audio"
+            } catch (error: Exception) {
+                failures += (if (isVideoCollection) "videos" else "audio") +
+                    " (${error.message ?: "query failed"})"
             }
         }
-        added
+        if (successfulQueries == 0) {
+            throw SecurityException(
+                "Scan could not read your media library. Grant PlayNest media " +
+                    "permission (or select videos) and retry.",
+            )
+        }
+        ScanResult(
+            added = added,
+            warning = if (failures.isEmpty()) null else
+                "Could not scan ${failures.joinToString(", ")} — check media permission.",
+        )
     }
 
     /**

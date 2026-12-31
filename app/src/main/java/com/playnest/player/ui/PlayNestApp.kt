@@ -72,6 +72,14 @@ fun PlayNestApp(
             }
     }
 
+    // Library banners are transient: clear after a few seconds on screen.
+    LaunchedEffect(message) {
+        if (message != null) {
+            kotlinx.coroutines.delay(5_000L)
+            viewModel.clearLibraryMessage()
+        }
+    }
+
     LaunchedEffect(snapshot.currentMediaId) {
         val id = snapshot.currentMediaId ?: return@LaunchedEffect
         val match = items.firstOrNull { it.id == id }
@@ -107,7 +115,9 @@ fun PlayNestApp(
         selectedItem = item
         viewModel.markPlayed(item)
         if (settings.useVlcEngine) {
-            // VLC all-codec engine plays in its own screen; Media3 service stays idle.
+            // VLC all-codec engine plays in its own screen. Pause Media3 first
+            // so the two engines never play audio at the same time.
+            connection.pause()
             playerOpen = true
             return
         }
@@ -203,7 +213,6 @@ fun PlayNestApp(
                         AppTab.PLAYLISTS -> PlaylistsScreen(
                             viewModel = viewModel,
                             items = items,
-                            onPlay = ::openItem,
                             onPlayQueue = ::openQueue,
                             onBack = { tab = AppTab.HOME },
                         )

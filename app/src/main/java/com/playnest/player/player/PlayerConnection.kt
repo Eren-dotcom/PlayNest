@@ -221,6 +221,11 @@ class PlayerConnection(context: Context) {
         play(updated, currentIndex)
     }
 
+    fun pause() {
+        controller?.pause()
+        refresh()
+    }
+
     fun togglePlay() {
         val currentController = controller ?: return
         if (currentController.playWhenReady) currentController.pause() else currentController.play()

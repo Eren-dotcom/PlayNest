@@ -1,5 +1,40 @@
 # PlayNest changelog
 
+## 2.2 — Crash fix + audit fixes (2026-12-31)
+
+- **Launch crash fix:** splash `windowBackground` referenced the adaptive
+  launcher icon as a `<bitmap>`, which crash-looped some OEM builds
+  (reported on Redmi/HyperOS). Splash is now a solid shape + inset vector.
+- Version 2.2 (versionCode 4).
+- Removed dead Notifications toggle and `POST_NOTIFICATIONS` permission
+  (no notification feature existed).
+- Kids Lock now blocks system Back; partial unlock taps expire after 3s.
+- VLC Engine switch pauses Media3 first (no double audio); VLC screen now
+  renders embedded subtitles, speed cycles 0.25×–4×, Back saves position,
+  error exit no longer overwrites resume position with 0, and the file
+  descriptor closes on a delay after native teardown.
+- libVLC stays pinned at 3.6.5 (VLC 3.0.22-rc1); upgrade path to 3.7.8
+  (compileSdk 36 + AGP bump) documented in README as deferred planned work.
+- Screenshot works on Android 8/9 (app-specific Pictures folder).
+- Share failures are shown to the user; read grant sent via ClipData too.
+- Device scan: Android 14 partial-media permission requested, permission
+  failures reported honestly instead of "no new videos", scanned videos
+  get thumbnails, and cleared thumbnails regenerate while browsing.
+- Home "Downloads" chip renamed to "Imported" (it shows single-file/scan
+  imports; the Downloads tab is AI models). Library banner auto-clears.
+- Privacy copy corrected: ML Kit Hindi translation model downloads from
+  Google (Wi-Fi-only setting now enforced for it) and ML Kit includes
+  Google data-transport diagnostics. One ML Kit client is reused per
+  session instead of recreated per subtitle cue.
+- Crash log capped on write and clearable in Settings → Support.
+- VIEW intents must carry a media type and a real read grant.
+- Build: Sherpa AAR fetch is skipped when a hash-matching AAR is already
+  present (offline-safe with a cached/vendored copy) and fails with a
+  clear offline-build message otherwise. README build command fixed
+  (wrapper JAR is not committed; use Gradle 8.7 / CI).
+- Dead wiring removed (double-tap-side skip, unused Playlists onPlay);
+  resize-mode button uses an aspect-ratio icon instead of "fullscreen".
+
 ## 2.0 — Style 14 polish (2026-12-31)
 
 - New look: Style 14 Simple Dark Charcoal Minimal — #111111, white, mint #7EE0B8,
@@ -70,5 +105,5 @@ enhance to a separate MP4, GPU display look, equalizer/loudness audio.
 - Empty library now leads with "Scan device for videos".
 - Format badge (MKV/MP4/…) and Watched badge on video rows.
 - Splash screen: charcoal with app icon.
-- Cross-checked Media3 1.4.1 and libVLC 3.7.8 APIs against the real AARs;
+- Cross-checked Media3 1.4.1 and libVLC APIs against the real AARs; shipped libVLC is 3.6.5 (3.7.8 needs compileSdk 36 — see README trajectory note);
   audio output forced to PCM so the audio-delay processor always applies.

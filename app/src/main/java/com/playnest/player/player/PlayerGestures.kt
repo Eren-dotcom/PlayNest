@@ -15,8 +15,7 @@ import kotlin.math.abs
 /**
  * MX-style smooth player gestures:
  * - Tap: show/hide controls.
- * - Double-tap left/right side: skip -10s / +10s (repeat taps accumulate in the UI).
- *   Double-tap center: play/pause.
+ * - Double-tap center: play/pause (sides do nothing; skipping is swipe-only).
  * - Horizontal swipe: smooth seek preview — the video does NOT jump around while
  *   swiping; one clean seek happens on release, exactly like MX Player.
  * - Long-press: 2x speed while held, restore on release.
@@ -29,7 +28,6 @@ class PlayerGestures(
     private val onDoubleTap: () -> Unit = {},
     private val onBrightnessChange: (Float) -> Unit = {},
     private val onVolumeChange: (Float) -> Unit = {},
-    private val onDoubleTapSide: (Int) -> Unit = {},
     private val onSeekPreview: (Long?) -> Unit = {},
     private val onLongPressSpeed: (Boolean) -> Unit = {},
     private val durationMs: () -> Long = { 0L },

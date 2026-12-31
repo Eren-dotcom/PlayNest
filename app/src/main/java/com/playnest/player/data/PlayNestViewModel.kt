@@ -78,6 +78,10 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
     val importing: StateFlow<Boolean> = _importing
     val libraryMessage: StateFlow<String?> = _libraryMessage
 
+    fun clearLibraryMessage() {
+        _libraryMessage.value = null
+    }
+
     val playlists: StateFlow<List<PlaylistEntity>> = playlistDao.observePlaylists()
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -179,7 +183,7 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
     fun clearThumbnailCache() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { File(app.filesDir, "thumbnails").deleteRecursively() }
-            _libraryMessage.value = "Thumbnail cache cleared"
+            _libraryMessage.value = "Thumbnail cache cleared — thumbnails regenerate as you browse"
         }
     }
 
@@ -209,12 +213,15 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
             _importing.value = true
             _libraryMessage.value = null
             try {
-                val added = repository.scanDeviceMedia()
-                _libraryMessage.value = if (added == 0) {
+                val result = repository.scanDeviceMedia()
+                val base = if (result.added == 0) {
                     "Scan complete: no new videos or songs found"
                 } else {
-                    "Scan complete: $added new item${if (added == 1) "" else "s"} added"
+                    "Scan complete: ${result.added} new item" +
+                        "${if (result.added == 1) "" else "s"} added"
                 }
+                _libraryMessage.value =
+                    if (result.warning == null) base else "$base. ${result.warning}"
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

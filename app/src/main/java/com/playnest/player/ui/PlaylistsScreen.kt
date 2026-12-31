@@ -62,7 +62,6 @@ private const val FAVORITES_ID = "__favorites__"
 fun PlaylistsScreen(
     viewModel: PlayNestViewModel,
     items: List<MediaItemEntity>,
-    onPlay: (MediaItemEntity) -> Unit,
     onPlayQueue: (List<MediaItemEntity>, Int) -> Unit,
     onBack: () -> Unit,
 ) {
