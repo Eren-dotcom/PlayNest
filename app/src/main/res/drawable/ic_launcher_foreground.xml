@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Nest arcs -->
+    <path
+        android:pathData="M22,68 C34,84 74,84 86,68 C78,90 30,90 22,68 Z"
+        android:fillColor="#E8A33D" />
+    <path
+        android:pathData="M28,76 C40,88 68,88 80,76 C72,94 36,94 28,76 Z"
+        android:fillColor="#B97A24" />
+    <!-- Play button -->
+    <path
+        android:pathData="M44,32 L76,52 L44,72 Z"
+        android:fillColor="#FFF6E8" />
+</vector>

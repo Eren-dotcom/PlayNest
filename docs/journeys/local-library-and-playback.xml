@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<journey name="Local video import and playback">
+    <description>
+        Offline happy path for an authorized test device. Use a device-supported MP4 fixture of at
+        least 60 seconds supplied by the test operator; do not use personal media or require a network.
+        The document picker interaction is performed by the test operator or an authorized UI executor.
+    </description>
+    <actions>
+        <action>Launch PlayNest and verify that the library screen and the "LOCAL ONLY" label are visible</action>
+        <action>Verify that "Choose video file" is visible and enabled</action>
+        <action>Tap "Choose video file" and select the prepared local MP4 fixture in the system document picker</action>
+        <action>Poll with a bounded wait until the prepared video appears under "All videos"; fail if an import error is shown</action>
+        <action>Tap the prepared video row and verify that the player screen shows the same video title</action>
+        <action>Poll with a bounded wait for the playback controls; verify that "Pause" is visible and no unsupported-format error is shown</action>
+        <action>Tap "Pause" and verify that "Play" becomes visible</action>
+        <action>Tap "Play" and verify that "Pause" becomes visible</action>
+        <action>Tap "Library" and verify that the library screen is visible and the prepared video remains listed</action>
+    </actions>
+</journey>

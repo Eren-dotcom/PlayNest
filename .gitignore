@@ -1,0 +1,19 @@
+# Android/Gradle
+.gradle/
+local.properties
+**/build/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Downloaded native build dependencies (see app/libs/README.md)
+app/libs/*.aar
+app/libs/*.tmp
+
+.idea/
+*.iml
+
+# OS/editor
+.DS_Store
+.vscode/
