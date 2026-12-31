@@ -61,7 +61,11 @@ class PlayerConnection(context: Context) {
         appContext,
         ComponentName(appContext, PlaybackService::class.java),
     )
-    private val connectionFuture = MediaController.Builder(appContext, token).buildAsync()
+    // Crash guard: a playback-service bind failure must show an error in the UI,
+    // never close the whole app on open.
+    private val connectionFuture = runCatching {
+        MediaController.Builder(appContext, token).buildAsync()
+    }.getOrNull()
     private var controller: MediaController? = null
     private var pendingPlay: PlayRequest? = null
     private val disabledTrackTypes = mutableSetOf<Int>()
@@ -117,11 +121,18 @@ class PlayerConnection(context: Context) {
         }
     }
 
+    private var pendingPlaybackSpeed: Float? = null
+
     init {
-        connectionFuture.addListener({
+        if (connectionFuture == null) {
+            _snapshot.value = _snapshot.value.copy(
+                errorMessage = "Playback service could not start on this device",
+            )
+        }
+        connectionFuture?.addListener({
             if (closed) return@addListener
             try {
-                val connectedController = connectionFuture.get()
+                val connectedController = connectionFuture?.get() ?: return@addListener
                 controller = connectedController
                 connectedController.addListener(playerListener)
                 _snapshot.value = _snapshot.value.copy(isConnected = true)
@@ -131,6 +142,10 @@ class PlayerConnection(context: Context) {
                 pendingPlay = null
                 if (pending != null) play(pending.items, pending.startIndex)
                 requestState()
+                pendingPlaybackSpeed?.let { speed ->
+                    pendingPlaybackSpeed = null
+                    connectedController.setPlaybackSpeed(speed)
+                }
                 mainHandler.post(ticker)
             } catch (error: Exception) {
                 _snapshot.value = _snapshot.value.copy(
@@ -264,7 +279,12 @@ class PlayerConnection(context: Context) {
 
     fun setPlaybackSpeed(speed: Float) {
         val safeSpeed = if (speed.isFinite()) speed.coerceIn(0.25f, 4f) else 1f
-        controller?.setPlaybackSpeed(safeSpeed)
+        val current = controller
+        if (current == null) {
+            pendingPlaybackSpeed = safeSpeed
+            return
+        }
+        current.setPlaybackSpeed(safeSpeed)
         refresh()
     }
 
@@ -354,6 +374,13 @@ class PlayerConnection(context: Context) {
     }
 
     /** Schedules a pause in the service, which remains alive when the player screen closes. */
+    fun setAudioDelay(delayMs: Long) {
+        val args = PlaybackCommands.arguments(PlaybackCommands.OPERATION_SET_AUDIO_DELAY).apply {
+            putLong(PlaybackCommands.EXTRA_AUDIO_DELAY_MS, delayMs.coerceIn(-2_000L, 2_000L))
+        }
+        send(args) { _, _ -> }
+    }
+
     fun setSleepTimer(minutes: Int?) {
         val currentController = controller
         if (currentController == null) {
@@ -389,7 +416,7 @@ class PlayerConnection(context: Context) {
         closed = true
         mainHandler.removeCallbacks(ticker)
         controller?.removeListener(playerListener)
-        MediaController.releaseFuture(connectionFuture)
+        connectionFuture?.let { MediaController.releaseFuture(it) }
         controller = null
         pendingPlay = null
         lastRequestedItems = emptyList()

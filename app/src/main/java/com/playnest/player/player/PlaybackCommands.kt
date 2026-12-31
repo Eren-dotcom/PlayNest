@@ -16,6 +16,7 @@ object PlaybackCommands {
     const val OPERATION_SET_AUDIO_EFFECTS = "set_audio_effects"
     const val OPERATION_GET_STATE = "get_state"
     const val OPERATION_SET_SLEEP_TIMER = "set_sleep_timer"
+    const val OPERATION_SET_AUDIO_DELAY = "set_audio_delay"
 
     const val EXTRA_URI = "uri"
     const val EXTRA_MEDIA_ID = "media_id"
@@ -28,6 +29,7 @@ object PlaybackCommands {
     const val EXTRA_QUEUE_START_MS = "queue_start_ms"
     const val EXTRA_SLEEP_TIMER_MINUTES = "sleep_timer_minutes"
     const val EXTRA_SLEEP_TIMER_ENDS_AT_MS = "sleep_timer_ends_at_ms"
+    const val EXTRA_AUDIO_DELAY_MS = "audio_delay_ms"
 
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_VIDEO_ENABLED = "video_enabled"

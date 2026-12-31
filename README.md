@@ -1,5 +1,7 @@
 # PlayNest
 
+**Version 2.0 — Style 14 Simple Dark Charcoal Minimal (#111111, white, mint #7EE0B8).** See [CHANGELOG.md](CHANGELOG.md).
+
 PlayNest is a local-first Android video player project. It is designed around user-selected device files, a Media3 playback service, and an offline Room library. Optional Whisper model downloads use the internet; playback and caption generation do not.
 
 ## Scope
@@ -8,6 +10,7 @@ The source implementation includes:
 
 - Storage Access Framework folder and single-file import without copying or modifying source videos.
 - A local library with search, favorites, resume positions, generated thumbnails, and a playback queue.
+- Home/Videos/Playlists/Downloads/Settings tabs, real user playlists (create/rename/delete/add/remove/Play all), list/grid videos with sorting, and saved settings (appearance, default speed, resume, subtitle language/size, Wi-Fi-only model downloads, storage cleanup, notifications).
 - Service-owned ExoPlayer playback with hardware decode and software fallback.
 - Play/pause, seeking, next/previous, repeat/shuffle, playback speed (0.25×–4×), track selection, PiP, and a service-side sleep timer.
 - Tap/double-tap, horizontal seek, left-side brightness and right-side volume gestures, fit/fill/fixed-size display modes, and jump-to-time controls.

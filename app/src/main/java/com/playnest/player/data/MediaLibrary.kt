@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.MediaStore
+import android.content.ContentUris
+import android.os.Build
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.Dao
 import androidx.room.Database
@@ -41,6 +44,54 @@ data class MediaItemEntity(
     val favorite: Boolean = false,
 )
 
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "playlist_items", primaryKeys = ["playlistId", "mediaId"])
+data class PlaylistItemEntity(
+    val playlistId: String,
+    val mediaId: String,
+    val position: Int = 0,
+    val addedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY createdAt ASC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlist_items ORDER BY playlistId ASC, position ASC, addedAt ASC")
+    fun observeAllItems(): Flow<List<PlaylistItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylist(playlist: PlaylistEntity)
+
+    @Query("UPDATE playlists SET name = :name WHERE id = :id")
+    suspend fun renamePlaylist(id: String, name: String)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: String)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun deletePlaylistItems(playlistId: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertItem(item: PlaylistItemEntity)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND mediaId = :mediaId")
+    suspend fun removeItem(playlistId: String, mediaId: String)
+
+    @Query("DELETE FROM playlist_items WHERE mediaId = :mediaId")
+    suspend fun removeMediaEverywhere(mediaId: String)
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun maxPosition(playlistId: String): Int
+}
+
 @Dao
 interface MediaDao {
     @Query("SELECT * FROM media_items ORDER BY name COLLATE NOCASE ASC")
@@ -58,21 +109,46 @@ interface MediaDao {
     @Query("UPDATE media_items SET lastPlayedAt = :playedAt, playCount = playCount + 1 WHERE id = :id")
     suspend fun markPlayed(id: String, playedAt: Long)
 
+    @Query("UPDATE media_items SET name = :name WHERE id = :id")
+    suspend fun rename(id: String, name: String)
+
     @Query("UPDATE media_items SET favorite = NOT favorite WHERE id = :id")
     suspend fun toggleFavorite(id: String)
 
     @Query("DELETE FROM media_items WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("UPDATE media_items SET lastPositionMs = 0, lastPlayedAt = 0, playCount = 0")
+    suspend fun clearHistory()
+
+    @Query("DELETE FROM media_items")
+    suspend fun deleteAll()
 }
 
-@Database(entities = [MediaItemEntity::class], version = 2, exportSchema = false)
+@Database(entities = [MediaItemEntity::class, PlaylistEntity::class, PlaylistItemEntity::class], version = 3, exportSchema = false)
 abstract class PlayNestDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
+    abstract fun playlistDao(): PlaylistDao
 }
 
 private val migration1To2 = object : Migration(1, 2) {
     override fun migrate(database: SupportSQLiteDatabase) {
         database.execSQL("ALTER TABLE media_items ADD COLUMN thumbnailPath TEXT")
+    }
+}
+
+private val migration2To3 = object : Migration(2, 3) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS playlists (" +
+                "id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS playlist_items (" +
+                "playlistId TEXT NOT NULL, mediaId TEXT NOT NULL, " +
+                "position INTEGER NOT NULL, addedAt INTEGER NOT NULL, " +
+                "PRIMARY KEY(playlistId, mediaId))",
+        )
     }
 }
 
@@ -85,7 +161,7 @@ object PlayNestDatabaseProvider {
             context.applicationContext,
             PlayNestDatabase::class.java,
             "playnest.db",
-        ).addMigrations(migration1To2).build().also { instance = it }
+        ).addMigrations(migration1To2, migration2To3).fallbackToDestructiveMigration().build().also { instance = it }
     }
 }
 
@@ -149,6 +225,72 @@ class MediaLibraryRepository(
         imported.size
     }
 
+
+    /**
+     * Auto-scan: reads the system media store (videos + audio on internal storage,
+     * SD card and USB volumes Android has indexed) and adds anything new.
+     * Existing rows keep position/favorite (INSERT IGNORE). No files are copied.
+     */
+    suspend fun scanDeviceMedia(): Int = withContext(Dispatchers.IO) {
+        var added = 0
+        val collections = listOf(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to false,
+        )
+        for ((collection, isVideoCollection) in collections) {
+            val projection = mutableListOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE,
+            )
+            if (Build.VERSION.SDK_INT >= 29) {
+                projection += MediaStore.MediaColumns.DURATION
+                projection += MediaStore.MediaColumns.RELATIVE_PATH
+            }
+            runCatching {
+                context.contentResolver.query(
+                    collection, projection.toTypedArray(), null, null,
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC",
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    val durationCol = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+                    val pathCol = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    while (cursor.moveToNext()) {
+                        coroutineContext.ensureActive()
+                        val name = cursor.getString(nameCol)?.takeIf { it.isNotBlank() } ?: continue
+                        if (!LocalVideoFormats.isMedia(name)) continue
+                        val uri = ContentUris.withAppendedId(collection, cursor.getLong(idCol))
+                        val before = dao.findById(uri.toString())
+                        dao.insert(
+                            MediaItemEntity(
+                                id = uri.toString(),
+                                name = name.substringBeforeLast('.', name).ifBlank { name },
+                                uri = uri.toString(),
+                                folderUri = "",
+                                relativePath = if (pathCol >= 0) {
+                                    (cursor.getString(pathCol) ?: "") + name
+                                } else {
+                                    name
+                                },
+                                sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
+                                durationMs = if (durationCol >= 0) {
+                                    cursor.getLong(durationCol).coerceAtLeast(0L)
+                                } else {
+                                    0L
+                                },
+                                thumbnailPath = null,
+                            ),
+                        )
+                        if (before == null) added++
+                    }
+                }
+            }
+        }
+        added
+    }
+
     /**
      * Imports one user-selected local video without copying it. A MIME type can identify a video
      * when a content provider does not include a useful filename or extension.
@@ -176,9 +318,10 @@ class MediaLibraryRepository(
         val resolvedType = mimeType ?: context.contentResolver.getType(uri)
         if (!LocalVideoFormats.isVideo(resolvedName) &&
             !LocalVideoFormats.isVideo(uri.toString()) &&
-            resolvedType?.startsWith("video/", ignoreCase = true) != true
+            (resolvedType?.startsWith("video/", ignoreCase = true) != true &&
+                resolvedType?.startsWith("audio/", ignoreCase = true) != true)
         ) {
-            throw IllegalArgumentException("Choose a video file; this file type is not recognized")
+            throw IllegalArgumentException("Choose a video or audio file; this file type is not recognized")
         }
         val item = MediaItemEntity(
             id = uri.toString(),

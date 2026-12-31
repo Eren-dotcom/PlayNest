@@ -50,8 +50,8 @@ android {
         applicationId = "com.playnest.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phone ABIs only: x86/x86_64 native AI libs roughly double the APK size.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -75,6 +75,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     composeOptions {
@@ -85,6 +86,9 @@ android {
         jniLibs {
             // Sherpa and the Java ONNX bindings share one native runtime in the APK.
             pickFirsts += "**/libonnxruntime.so"
+            // Extract native libs on install: avoids silent native-load closes on
+            // some OEM Android builds that mishandle compressed .so loading.
+            useLegacyPackaging = true
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -99,6 +103,7 @@ dependencies {
     implementation("androidx.compose.ui:ui:1.7.2")
     implementation("androidx.compose.ui:ui-tooling-preview:1.7.2")
     implementation("androidx.compose.material3:material3:1.3.0")
+    implementation("androidx.compose.material:material-icons-extended:1.7.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
@@ -108,6 +113,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.google.guava:guava:33.2.1-android")
@@ -119,6 +126,10 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.2")
 
     implementation("androidx.room:room-runtime:2.6.1")
+    // All-codec fallback engine (libVLC) for formats Media3 cannot decode.
+    implementation("org.videolan.android:libvlc-all:3.7.8")
+    // Offline subtitle translation (dual subtitles).
+    implementation("com.google.mlkit:translate:17.0.3")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 

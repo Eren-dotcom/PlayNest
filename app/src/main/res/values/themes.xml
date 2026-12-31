@@ -2,9 +2,10 @@
 <resources>
     <style name="Theme.PlayNest" parent="android:Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#E8A33D</item>
-        <item name="android:navigationBarColor">#0C0D0F</item>
-        <item name="android:statusBarColor">#0C0D0F</item>
-        <item name="android:windowBackground">#0C0D0F</item>
+        <item name="android:colorAccent">#7EE0B8</item>
+        <item name="android:navigationBarColor">#111111</item>
+        <item name="android:statusBarColor">#111111</item>
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

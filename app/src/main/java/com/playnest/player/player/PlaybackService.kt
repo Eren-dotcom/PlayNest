@@ -16,6 +16,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.playnest.player.data.AppSettingsStore
+import com.playnest.player.data.DecoderMode
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -32,6 +39,7 @@ class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private var audioEffects: AudioEffects? = null
+    private val audioDelayProcessor = AudioDelayProcessor()
     private var enhancementSettings = VideoEnhancementSettings()
     private var effectsPipelineInitialized = false
     private var lastEffectError: String? = null
@@ -72,9 +80,15 @@ class PlaybackService : MediaSessionService() {
             // Local files need no network bandwidth tuning; cap memory used by the buffer.
             .setTargetBufferBytes(8 * 1024 * 1024)
             .build()
+        val settings = runCatching { AppSettingsStore(this).load() }.getOrNull()
+        audioDelayProcessor.delayMs = settings?.audioDelayMs ?: 0L
         val exoPlayer = ExoPlayer.Builder(this)
             .setRenderersFactory(
-                DefaultRenderersFactory(this).setEnableDecoderFallback(true),
+                PlayNestRenderersFactory(
+                    this,
+                    settings?.decoderMode ?: DecoderMode.HW_PLUS,
+                    audioDelayProcessor,
+                ),
             )
             .setLoadControl(localLoadControl)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ true)
@@ -139,12 +153,25 @@ class PlaybackService : MediaSessionService() {
                         PlaybackCommands.OPERATION_SET_AUDIO_EFFECTS -> setAudioEffects(args)
                         PlaybackCommands.OPERATION_GET_STATE -> getState()
                         PlaybackCommands.OPERATION_SET_SLEEP_TIMER -> setSleepTimer(args)
+                        PlaybackCommands.OPERATION_SET_AUDIO_DELAY -> setAudioDelay(args)
                         else -> result(SessionResult.RESULT_ERROR_BAD_VALUE)
                     }
                 }
             })
             .build()
         mediaSession = session
+    }
+
+    private fun setAudioDelay(args: Bundle): ListenableFuture<SessionResult> {
+        val delay = args.getLong(PlaybackCommands.EXTRA_AUDIO_DELAY_MS).coerceIn(-2_000L, 2_000L)
+        audioDelayProcessor.delayMs = delay
+        // Flush the audio pipeline so the new delay applies immediately.
+        player?.let { current ->
+            if (current.playbackState != Player.STATE_IDLE && current.currentMediaItem != null) {
+                runCatching { current.seekTo(current.currentPosition) }
+            }
+        }
+        return result(SessionResult.RESULT_SUCCESS)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -439,4 +466,50 @@ class PlaybackService : MediaSessionService() {
         extras.putAll(videoStateExtras())
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
     }
+}
+
+
+/**
+ * MX-style decoder modes:
+ * HW = hardware decoders first, HW+ = hardware + extension renderers preferred,
+ * SW = software decoders first (fixes files hardware rejects, uses more battery).
+ */
+@UnstableApi
+private class PlayNestRenderersFactory(
+    context: android.content.Context,
+    private val mode: DecoderMode,
+    private val audioDelayProcessor: AudioDelayProcessor,
+) : DefaultRenderersFactory(context) {
+    init {
+        setEnableDecoderFallback(true)
+        setExtensionRendererMode(
+            if (mode == DecoderMode.HW_PLUS) EXTENSION_RENDERER_MODE_PREFER
+            else EXTENSION_RENDERER_MODE_ON,
+        )
+        setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+            val infos = MediaCodecUtil.getDecoderInfos(
+                mimeType, requiresSecureDecoder, requiresTunnelingDecoder,
+            )
+            fun isSoftware(info: MediaCodecInfo): Boolean {
+                val name = info.name.lowercase()
+                return name.startsWith("c2.android") || name.startsWith("omx.google") ||
+                    name.startsWith("c2.google")
+            }
+            when (mode) {
+                DecoderMode.SW -> infos.sortedBy { if (isSoftware(it)) 0 else 1 }
+                else -> infos.sortedBy { if (isSoftware(it)) 1 else 0 }
+            }
+        }
+    }
+
+    override fun buildAudioSink(
+        context: android.content.Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean,
+    ): AudioSink = DefaultAudioSink.Builder(context)
+        // Float output bypasses custom processors; PCM keeps audio delay working.
+        .setEnableFloatOutput(false)
+        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+        .setAudioProcessors(arrayOf(audioDelayProcessor))
+        .build()
 }

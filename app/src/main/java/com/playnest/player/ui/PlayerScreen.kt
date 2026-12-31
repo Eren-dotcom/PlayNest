@@ -11,7 +11,11 @@ import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,10 +24,61 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.ZoomIn
+import com.playnest.player.data.DecoderMode
+import com.playnest.player.subtitles.SubtitleTranslator
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +100,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -90,6 +147,8 @@ fun PlayerScreen(
     connection: PlayerConnection,
     viewModel: PlayNestViewModel,
     item: MediaItemEntity?,
+    queueItems: List<MediaItemEntity> = emptyList(),
+    onPlayQueue: (List<MediaItemEntity>, Int) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     val snapshot by connection.snapshot.collectAsState()
@@ -103,13 +162,50 @@ fun PlayerScreen(
     var enhancement by remember(item?.id) { mutableStateOf(snapshot.videoEnhancement) }
     var enhancementDirty by remember(item?.id) { mutableStateOf(false) }
     var subtitleOffsetMs by remember { mutableStateOf(0L) }
-    var captionLanguage by remember { mutableStateOf("") }
-    var subtitleStyle by remember { mutableStateOf(SubtitleStyle()) }
+    var captionLanguage by remember { mutableStateOf(viewModel.settings.value.subtitleLanguage) }
+    var subtitleStyle by remember { mutableStateOf(SubtitleStyle(textSizeSp = viewModel.settings.value.captionSizeSp.toFloat())) }
     var subtitle by remember(item?.id) { mutableStateOf<ParsedSubtitle?>(null) }
     var sidecarSubtitle by remember(item?.id) { mutableStateOf<ParsedSubtitle?>(null) }
     var subtitleMode by remember(item?.id) { mutableStateOf(SubtitleMode.OFF) }
     var subtitleMessage by remember(item?.id) { mutableStateOf<String?>(null) }
     var pipMessage by remember { mutableStateOf<String?>(null) }
+    // MX-style player tools
+    var nightMode by remember { mutableStateOf(false) }
+    var mirrorMode by remember { mutableStateOf(false) }
+    var verticalFlip by remember { mutableStateOf(false) }
+    var audioOnly by remember { mutableStateOf(false) }
+    var abStartMs by remember(item?.id) { mutableStateOf<Long?>(null) }
+    var abEndMs by remember(item?.id) { mutableStateOf<Long?>(null) }
+    var customAspect by remember { mutableStateOf<Float?>(null) }
+    var ratioOpen by remember { mutableStateOf(false) }
+    var speedOpen by remember { mutableStateOf(false) }
+    var sleepOpen by remember { mutableStateOf(false) }
+    var customiseOpen by remember { mutableStateOf(false) }
+    var smartEnhance by remember { mutableStateOf(false) }
+    var bookmarkOpen by remember { mutableStateOf(false) }
+    var queueOpen by remember { mutableStateOf(false) }
+    var infoOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var helpOpen by remember { mutableStateOf(false) }
+    var shortcutsVisible by remember { mutableStateOf(true) }
+    var bookmarkVersion by remember { mutableStateOf(0) }
+    var zoomScale by remember { mutableStateOf(1f) }
+    var zoomPanX by remember { mutableStateOf(0f) }
+    var zoomPanY by remember { mutableStateOf(0f) }
+    var kidsLock by remember { mutableStateOf(false) }
+    var kidsUnlockProgress by remember { mutableStateOf(0) }
+    var decoderOpen by remember { mutableStateOf(false) }
+    var audioDelayOpen by remember { mutableStateOf(false) }
+    var dualOpen by remember { mutableStateOf(false) }
+    var secondSubtitle by remember(item?.id) { mutableStateOf<ParsedSubtitle?>(null) }
+    var translateSecond by remember { mutableStateOf(false) }
+    var translatedSecondText by remember { mutableStateOf<String?>(null) }
+    var secondSubtitleRequest by remember { mutableStateOf<Uri?>(null) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    val appSettings by viewModel.settings.collectAsState()
+    val hiddenChips = remember(appSettings.hiddenPlayerChips) {
+        appSettings.hiddenPlayerChips.split(',').filter { it.isNotBlank() }.toSet()
+    }
     var gestureFeedback by remember { mutableStateOf<String?>(null) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableStateOf(0f) }
@@ -138,6 +234,20 @@ fun PlayerScreen(
     }
     val enhancementModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importEnhancementModel(uri)
+    }
+    val secondSubtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) secondSubtitleRequest = uri
+    }
+    LaunchedEffect(secondSubtitleRequest) {
+        val uri = secondSubtitleRequest ?: return@LaunchedEffect
+        val result = viewModel.loadSubtitleFile(uri)
+        secondSubtitleRequest = null
+        if (result.subtitle != null) {
+            secondSubtitle = result.subtitle
+            subtitleMessage = "Second subtitle loaded (dual subtitles on)"
+        } else {
+            subtitleMessage = result.error ?: "Could not load second subtitle"
+        }
     }
 
     LaunchedEffect(item?.id) {
@@ -218,6 +328,16 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(snapshot.currentPositionMs, abStartMs, abEndMs) {
+        val start = abStartMs
+        val end = abEndMs
+        if (start != null && end != null && end > start &&
+            snapshot.currentPositionMs >= end
+        ) {
+            connection.seekTo(start)
+        }
+    }
+
     LaunchedEffect(snapshot.currentPositionMs, snapshot.playbackState, item?.id) {
         val currentItem = item ?: return@LaunchedEffect
         if (snapshot.currentMediaId != currentItem.id) return@LaunchedEffect
@@ -280,6 +400,25 @@ fun PlayerScreen(
         }
     }
 
+    val secondCues = remember(secondSubtitle, snapshot.currentPositionMs) {
+        secondSubtitle?.let {
+            SubtitleParser.activeCues(it, snapshot.currentPositionMs, 0L)
+        } ?: emptyList()
+    }
+    val secondText = secondCues.joinToString("\n") { it.text }
+    LaunchedEffect(secondText, translateSecond) {
+        if (!translateSecond || secondText.isBlank()) {
+            translatedSecondText = null
+            return@LaunchedEffect
+        }
+        val translator = SubtitleTranslator()
+        try {
+            translatedSecondText = translator.translate(secondText)
+        } finally {
+            translator.close()
+        }
+    }
+
     val seekAdjacentCue: (Int) -> Unit = { direction ->
         val cues = subtitle
         if (cues != null &&
@@ -316,6 +455,34 @@ fun PlayerScreen(
         connection.setTrackTypeDisabled(type, disabled)
     }
 
+    var seekPreviewDelta by remember { mutableStateOf<Long?>(null) }
+    var skipAccumulated by remember { mutableStateOf(0L) }
+    var skipDirection by remember { mutableStateOf(0) }
+    var speedBeforeLongPress by remember { mutableStateOf<Float?>(null) }
+    var lastLiveSeekMs by remember { mutableStateOf(0L) }
+    val latestPosition = rememberUpdatedState(snapshot.currentPositionMs)
+    val latestDuration = rememberUpdatedState(snapshot.durationMs)
+    val latestSpeed = rememberUpdatedState(snapshot.playbackSpeed)
+    LaunchedEffect(skipAccumulated) {
+        if (skipAccumulated != 0L) {
+            delay(900L)
+            skipAccumulated = 0L
+            skipDirection = 0
+        }
+    }
+    // Polish: controls auto-hide while playing; feedback messages fade out.
+    LaunchedEffect(controlsVisible, snapshot.isPlaying, panel, kidsLock) {
+        if (controlsVisible && snapshot.isPlaying && panel == null && !kidsLock) {
+            delay(3_500L)
+            controlsVisible = false
+        }
+    }
+    LaunchedEffect(gestureFeedback) {
+        if (gestureFeedback != null) {
+            delay(1_400L)
+            gestureFeedback = null
+        }
+    }
     val gestures = remember(context, connection) {
         PlayerGestures(
             context,
@@ -328,35 +495,153 @@ fun PlayerScreen(
             onVolumeChange = { volume ->
                 gestureFeedback = "Volume ${(volume * 100f).toInt()}%"
             },
+            onDoubleTapSide = { direction ->
+                if (skipDirection != direction) {
+                    skipDirection = direction
+                    skipAccumulated = 0L
+                }
+                skipAccumulated += direction * 10_000L
+                connection.seekBy(direction * 10_000L)
+                val seconds = (skipAccumulated / 1000L).toInt()
+                gestureFeedback = if (seconds > 0) "⏩ +${seconds}s" else "⏪ ${seconds}s"
+                controlsVisibleState.value = true
+            },
+            onSeekPreview = { delta ->
+                seekPreviewDelta = delta
+                // Live scrub (optional): video follows the finger, throttled so
+                // the decoder is not thrashed — still smooth like MX.
+                if (delta != null && viewModel.settings.value.liveSwipeSeek) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastLiveSeekMs > 250L) {
+                        lastLiveSeekMs = now
+                        val target = (latestPosition.value + delta)
+                            .coerceIn(0L, latestDuration.value.coerceAtLeast(0L))
+                        connection.seekTo(target)
+                    }
+                }
+            },
+            onLongPressSpeed = { active ->
+                if (active) {
+                    speedBeforeLongPress = latestSpeed.value
+                    connection.setPlaybackSpeed(2f)
+                    gestureFeedback = "2× speed"
+                } else {
+                    connection.setPlaybackSpeed(speedBeforeLongPress ?: 1f)
+                    speedBeforeLongPress = null
+                    gestureFeedback = null
+                }
+            },
+            durationMs = { latestDuration.value },
+            seekSensitivity = { viewModel.settings.value.seekSensitivity },
+            onZoom = { factor, _, _ ->
+                zoomScale = (zoomScale * factor).coerceIn(1f, 4f)
+                if (zoomScale <= 1.01f) {
+                    zoomScale = 1f; zoomPanX = 0f; zoomPanY = 0f
+                }
+                gestureFeedback = "Zoom ${(zoomScale * 100).toInt()}%"
+            },
+            isZoomed = { zoomScale > 1.01f },
+            onPan = { dx, dy ->
+                zoomPanX += dx; zoomPanY += dy
+            },
         )
     }
     // AndroidView retains the factory listener. Read the latest detector at event time so
     // recomposition cannot leave an old detector enabled or holding stale callbacks.
     val currentGestures = rememberUpdatedState(gestures)
     val currentScreenLocked = rememberUpdatedState(screenLocked)
+    val kidsLockState = rememberUpdatedState(kidsLock)
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.align(Alignment.Center)
+                .then(
+                    if (customAspect != null) {
+                        Modifier.fillMaxWidth().aspectRatio(customAspect!!)
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                )
+                .graphicsLayer {
+                    scaleX = (if (mirrorMode) -1f else 1f) * zoomScale
+                    scaleY = (if (verticalFlip) -1f else 1f) * zoomScale
+                    translationX = zoomPanX
+                    translationY = zoomPanY
+                },
             factory = { ctx ->
                 val view = LayoutInflater.from(ctx).inflate(R.layout.playnest_player, null) as PlayerView
+                playerViewRef = view
                 view.isClickable = true
                 view.setOnTouchListener { _, event ->
                     val activeGestures = currentGestures.value
-                    activeGestures.enabled = !currentScreenLocked.value
+                    activeGestures.enabled = !currentScreenLocked.value && !kidsLockState.value
                     activeGestures.onTouchEvent(event, view.width)
                     true
                 }
                 view
             },
             update = { view ->
-                currentGestures.value.enabled = !screenLocked
+                currentGestures.value.enabled = !screenLocked && !kidsLock
                 view.player = connection.player
                 view.resizeMode = resizeMode
                 view.useController = false
                 view.controllerAutoShow = false
             },
         )
+
+        if (nightMode) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color(0x8C1A0F00)),
+            )
+        }
+        if (audioOnly) {
+            Box(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Filled.MusicNote, contentDescription = null,
+                        tint = Mint, modifier = Modifier.size(64.dp),
+                    )
+                    Text(
+                        "Audio only", color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    Text(
+                        snapshot.currentTitle ?: item?.name ?: "",
+                        color = Color(0xFFBDBDBD), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp, start = 32.dp, end = 32.dp),
+                    )
+                }
+            }
+        }
+
+        if (snapshot.playbackState == Player.STATE_BUFFERING) {
+            CircularProgressIndicator(
+                color = Mint,
+                modifier = Modifier.align(Alignment.Center).size(48.dp),
+            )
+        }
+
+        seekPreviewDelta?.let { delta ->
+            val target = (snapshot.currentPositionMs + delta)
+                .coerceIn(0L, snapshot.durationMs.coerceAtLeast(0L))
+            val sign = if (delta >= 0L) "+" else "-"
+            Text(
+                "${if (delta >= 0L) "⏩" else "⏪"} $sign${formatDuration(kotlin.math.abs(delta))}" +
+                    "\n${formatDuration(target)} / ${formatDuration(snapshot.durationMs)}",
+                color = Color.White,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color(0xB3000000), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+            )
+        }
 
         gestureFeedback?.let { feedback ->
             Text(
@@ -399,6 +684,54 @@ fun PlayerScreen(
             }
         }
 
+        if (secondText.isNotBlank()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(top = 72.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Surface(
+                    color = Color(0x99000000),
+                    shape = RoundedCornerShape(5.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    Text(
+                        text = translatedSecondText ?: secondText,
+                        color = Color(0xFFFFE082),
+                        fontSize = subtitleStyle.textSizeSp.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+
+        if (kidsLock) {
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .background(Color.Transparent)
+                    .clickable {
+                        kidsUnlockProgress += 1
+                        if (kidsUnlockProgress >= 5) {
+                            kidsLock = false
+                            kidsUnlockProgress = 0
+                            controlsVisible = true
+                            gestureFeedback = "Kids Lock off"
+                        } else {
+                            gestureFeedback = "Kids Lock: tap ${5 - kidsUnlockProgress} more times to unlock"
+                        }
+                    },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Text(
+                    "🔒 Kids Lock",
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 16.dp)
+                        .background(Color(0xB3000000), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+
         if (screenLocked) {
             TextButton(
                 onClick = { screenLocked = false; controlsVisible = true },
@@ -406,31 +739,69 @@ fun PlayerScreen(
             ) { Text("Unlock", color = MaterialTheme.colorScheme.primary) }
         }
 
+        if (controlsVisible || !snapshot.playWhenReady) {
+            // Center play/pause — Style 14 fullscreen player.
+            Box(
+                modifier = Modifier.align(Alignment.Center).size(84.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33000000))
+                    .border(2.dp, Color.White, CircleShape)
+                    .clickable {
+                        connection.togglePlay()
+                        controlsVisible = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (snapshot.playWhenReady) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (snapshot.playWhenReady) "Pause" else "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+        }
+
         if (controlsVisible) {
             Row(
-                modifier = Modifier.fillMaxWidth().background(Color(0xCC0C0D0F)).padding(12.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onBack) { Text("Library", color = MaterialTheme.colorScheme.primary) }
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                    Text(snapshot.currentTitle ?: item?.name ?: "Local video", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                if (snapshot.mediaItemCount > 1) {
                     Text(
-                        if (snapshot.mediaItemCount > 1) {
-                            "${snapshot.currentMediaItemIndex + 1}/${snapshot.mediaItemCount} · OFFLINE"
-                        } else {
-                            "OFFLINE PLAYBACK"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "${snapshot.currentMediaItemIndex + 1}/${snapshot.mediaItemCount}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
-                TextButton(onClick = { panel = PlayerPanel.MORE }) { Text("More") }
+                IconButton(onClick = { panel = PlayerPanel.MORE }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.White)
+                }
             }
 
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xE60C0D0F)).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color(0xD9111111))
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Text(
+                    snapshot.currentTitle ?: item?.name ?: "Local video",
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                )
+                Text(
+                    videoQualityLabel(snapshot),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFBDBDBD),
+                )
                 val duration = snapshot.durationMs.coerceAtLeast(1L)
                 Slider(
                     value = scrubPosition.coerceIn(0f, duration.toFloat()),
@@ -440,88 +811,42 @@ fun PlayerScreen(
                         scrubbing = false
                     },
                     valueRange = 0f..duration.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Mint,
+                        activeTrackColor = Mint,
+                        inactiveTrackColor = Color(0xFF444444),
+                    ),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatDuration(snapshot.currentPositionMs), style = MaterialTheme.typography.bodySmall)
+                    Text(formatDuration(snapshot.currentPositionMs), color = Color.White, style = MaterialTheme.typography.bodySmall)
                     Spacer(modifier = Modifier.weight(1f))
-                    Text(formatDuration(snapshot.durationMs), style = MaterialTheme.typography.bodySmall)
-                }
-                Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { connection.seekBy(-10_000L) }) { Text("−10s") }
-                    Button(onClick = connection::togglePlay) { Text(if (snapshot.playWhenReady) "Pause" else "Play") }
-                    TextButton(onClick = { connection.seekBy(10_000L) }) { Text("+10s") }
-                    TextButton(onClick = {
-                        connection.setPlaybackSpeed(nextPlaybackSpeed(snapshot.playbackSpeed))
-                    }) { Text("${snapshot.playbackSpeed}×") }
+                    Text(formatDuration(snapshot.durationMs), color = Color(0xFFBDBDBD), style = MaterialTheme.typography.bodySmall)
                 }
                 Row(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = connection::previous,
-                        enabled = snapshot.hasPreviousMediaItem,
-                    ) { Text("Previous") }
-                    TextButton(
-                        onClick = connection::next,
-                        enabled = snapshot.hasNextMediaItem,
-                    ) { Text("Next") }
-                    TextButton(onClick = connection::cycleRepeatMode) {
-                        Text("Repeat: ${repeatModeLabel(snapshot.repeatMode)}")
+                    IconButton(onClick = { connection.seekBy(-10_000L) }) {
+                        Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
-                    TextButton(onClick = connection::toggleShuffle) {
-                        Text(if (snapshot.shuffleModeEnabled) "Shuffle ✓" else "Shuffle")
+                    Box(
+                        modifier = Modifier.size(58.dp).clip(CircleShape)
+                            .background(Color(0xFF222222))
+                            .clickable { connection.togglePlay() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (snapshot.playWhenReady) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (snapshot.playWhenReady) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp),
+                        )
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { connection.setVolume(if (snapshot.volume > 0f) 0f else 1f) },
-                    ) { Text(if (snapshot.volume > 0f) "Mute" else "Unmute") }
-                    Slider(
-                        value = snapshot.volume.coerceIn(0f, 1f),
-                        onValueChange = connection::setVolume,
-                        valueRange = 0f..1f,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    )
-                    Text(
-                        "${(snapshot.volume.coerceIn(0f, 1f) * 100f).toInt()}%",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(
-                        onClick = { seekAdjacentCue(-1) },
-                        enabled = subtitle != null &&
-                            (subtitleMode == SubtitleMode.SIDECAR || subtitleMode == SubtitleMode.CUSTOM),
-                    ) { Text("Previous cue") }
-                    TextButton(
-                        onClick = { seekAdjacentCue(1) },
-                        enabled = subtitle != null &&
-                            (subtitleMode == SubtitleMode.SIDECAR || subtitleMode == SubtitleMode.CUSTOM),
-                    ) { Text("Next cue") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { panel = PlayerPanel.SUBTITLES }) { Text("Subtitles") }
-                    TextButton(onClick = { panel = PlayerPanel.ENHANCE }) { Text("Enhance") }
-                    TextButton(onClick = { panel = PlayerPanel.AUDIO }) { Text("Audio") }
-                    TextButton(onClick = { panel = PlayerPanel.TRACKS }) { Text("Tracks") }
-                    TextButton(onClick = { enterPictureInPicture(context) { pipMessage = it } }) { Text("PiP") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        snapshot.errorMessage ?: snapshot.warning
-                            ?: "Hardware decode with software fallback",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (snapshot.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (snapshot.isConnected && snapshot.errorMessage != null && retryItem != null) {
-                        TextButton(onClick = connection::retry) { Text("Retry") }
+                    IconButton(onClick = { connection.seekBy(10_000L) }) {
+                        Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
-                    TextButton(onClick = {
+                    IconButton(onClick = {
                         val modes = listOf(
                             AspectRatioFrameLayout.RESIZE_MODE_FIT,
                             AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
@@ -530,14 +855,647 @@ fun PlayerScreen(
                         )
                         val currentIndex = modes.indexOf(resizeMode).coerceAtLeast(0)
                         resizeMode = modes[(currentIndex + 1) % modes.size]
+                        gestureFeedback = resizeModeLabel(resizeMode)
                     }) {
-                        Text(resizeModeLabel(resizeMode))
+                        Icon(Icons.Filled.Fullscreen, contentDescription = "Resize mode", tint = Color.White, modifier = Modifier.size(27.dp))
+                    }
+                    IconButton(onClick = { panel = PlayerPanel.MORE }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Playback settings", tint = Color.White, modifier = Modifier.size(27.dp))
                     }
                 }
-                pipMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                // Feature chips — subtitles & enhance first, like the user asked.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerChip(Icons.Filled.ClosedCaption, "Subtitles") { panel = PlayerPanel.SUBTITLES }
+                    PlayerChip(Icons.Filled.AutoFixHigh, "Enhance") { panel = PlayerPanel.ENHANCE }
+                    PlayerChip(Icons.Filled.Tune, "Audio") { panel = PlayerPanel.AUDIO }
+                    PlayerChip(Icons.Filled.Settings, "Tracks") { panel = PlayerPanel.TRACKS }
+                    PlayerChip(Icons.Filled.PictureInPictureAlt, "PiP") {
+                        enterPictureInPicture(context) { pipMessage = it }
+                    }
+                    PlayerChip(
+                        if (snapshot.volume > 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                        if (snapshot.volume > 0f) "Mute" else "Unmute",
+                    ) { connection.setVolume(if (snapshot.volume > 0f) 0f else 1f) }
+                }
+                // MX-style tools row (customisable)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerChip(Icons.Filled.AutoFixHigh, "Smart Enhance", smartEnhance) {
+                        smartEnhance = !smartEnhance
+                        val preset = if (smartEnhance) {
+                            VideoEnhancementSettings(
+                                enabled = true, brightness = 0.04f, contrast = 0.14f,
+                                saturation = 0.18f, warmth = 0.03f, renderScale = 1.25f,
+                            )
+                        } else {
+                            VideoEnhancementSettings()
+                        }
+                        enhancement = preset
+                        connection.setVideoEffects(preset)
+                        gestureFeedback = if (smartEnhance) {
+                            "Smart Enhance enabled"
+                        } else {
+                            "Smart Enhance off"
+                        }
+                    }
+                    if ("night" !in hiddenChips) PlayerChip(Icons.Filled.NightsStay, "Night Mode", nightMode) {
+                        nightMode = !nightMode
+                        gestureFeedback = if (nightMode) "Night Mode on" else "Night Mode off"
+                    }
+                    if ("ratio" !in hiddenChips) PlayerChip(Icons.Filled.AspectRatio, "Ratio") { ratioOpen = true }
+                    if ("shuffle" !in hiddenChips) PlayerChip(Icons.Filled.Shuffle, "Shuffle", snapshot.shuffleModeEnabled) {
+                        connection.toggleShuffle()
+                    }
+                    if ("loop" !in hiddenChips) PlayerChip(
+                        Icons.Filled.Repeat,
+                        "Loop: ${repeatModeLabel(snapshot.repeatMode)}",
+                        snapshot.repeatMode != Player.REPEAT_MODE_OFF,
+                    ) { connection.cycleRepeatMode() }
+                    if ("mute" !in hiddenChips) PlayerChip(
+                        if (snapshot.volume > 0f) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                        if (snapshot.volume > 0f) "Mute" else "Unmute",
+                    ) { connection.setVolume(if (snapshot.volume > 0f) 0f else 1f) }
+                    if ("sleep" !in hiddenChips) PlayerChip(Icons.Filled.Timer, "Sleep Timer") { sleepOpen = true }
+                    if ("ab" !in hiddenChips) PlayerChip(
+                        Icons.Filled.SwapHoriz,
+                        when {
+                            abStartMs == null -> "A-B Repeat"
+                            abEndMs == null -> "Set B"
+                            else -> "A-B On"
+                        },
+                        abEndMs != null,
+                    ) {
+                        when {
+                            abStartMs == null -> {
+                                abStartMs = snapshot.currentPositionMs
+                                gestureFeedback = "A set at ${formatDuration(snapshot.currentPositionMs)}"
+                            }
+                            abEndMs == null -> {
+                                if (snapshot.currentPositionMs > (abStartMs ?: 0L)) {
+                                    abEndMs = snapshot.currentPositionMs
+                                    gestureFeedback = "A-B repeat on"
+                                } else {
+                                    gestureFeedback = "B must be after A"
+                                }
+                            }
+                            else -> {
+                                abStartMs = null; abEndMs = null
+                                gestureFeedback = "A-B repeat off"
+                            }
+                        }
+                    }
+                    if ("mirror" !in hiddenChips) PlayerChip(Icons.Filled.Flip, "Mirror", mirrorMode) {
+                        mirrorMode = !mirrorMode
+                    }
+                    if ("flip" !in hiddenChips) PlayerChip(Icons.Filled.SwapVert, "Vertical Flip", verticalFlip) {
+                        verticalFlip = !verticalFlip
+                    }
+                    if ("audiofx" !in hiddenChips) PlayerChip(Icons.Filled.GraphicEq, "Audio Effect") {
+                        panel = PlayerPanel.AUDIO
+                    }
+                    if ("eq" !in hiddenChips) PlayerChip(Icons.Filled.Tune, "Equalizer") {
+                        panel = PlayerPanel.AUDIO
+                    }
+                    if ("speed" !in hiddenChips) PlayerChip(Icons.Filled.Speed, "Speed ${snapshot.playbackSpeed}×") {
+                        speedOpen = true
+                    }
+                    if ("shot" !in hiddenChips) PlayerChip(Icons.Filled.PhotoCamera, "Screenshot") {
+                        pipMessage = savePlayerScreenshot(context, playerViewRef)
+                    }
+                    if ("audioonly" !in hiddenChips) PlayerChip(Icons.Filled.MusicNote, "Audio Only", audioOnly) {
+                        audioOnly = !audioOnly
+                    }
+                    if ("rotate" !in hiddenChips) PlayerChip(Icons.Filled.ScreenRotation, "Rotate") {
+                        rotateScreen(context)
+                    }
+                    if ("lock" !in hiddenChips) PlayerChip(Icons.Filled.Lock, "Lock") {
+                        screenLocked = true; controlsVisible = false
+                    }
+                    PlayerChip(Icons.Filled.ChildCare, "Kids Lock", kidsLock) {
+                        kidsLock = true
+                        kidsUnlockProgress = 0
+                        controlsVisible = false
+                        gestureFeedback = "Kids Lock on — tap 5 times to unlock"
+                    }
+                    PlayerChip(Icons.Filled.ZoomIn, "Zoom ${(zoomScale * 100).toInt()}%") {
+                        zoomScale = 1f; zoomPanX = 0f; zoomPanY = 0f
+                        gestureFeedback = "Zoom reset (pinch to zoom, drag to pan)"
+                    }
+                    PlayerChip(
+                        Icons.Filled.Settings,
+                        "Decoder: ${appSettings.decoderMode.name.replace('_', '+')}",
+                    ) { decoderOpen = true }
+                    PlayerChip(
+                        Icons.Filled.Tune,
+                        "Audio Delay ${appSettings.audioDelayMs}ms",
+                    ) { audioDelayOpen = true }
+                    PlayerChip(Icons.Filled.Translate, "Dual Subtitles", secondSubtitle != null) {
+                        dualOpen = true
+                    }
+                    PlayerChip(
+                        Icons.Filled.PlayArrow,
+                        if (appSettings.useVlcEngine) "VLC Engine: On" else "VLC Engine (all codecs)",
+                        appSettings.useVlcEngine,
+                    ) {
+                        val next = !appSettings.useVlcEngine
+                        viewModel.updateSettings { it.copy(useVlcEngine = next) }
+                        gestureFeedback = if (next) {
+                            "VLC all-codec engine on — go back and reopen the video"
+                        } else {
+                            "VLC engine off — back to normal player"
+                        }
+                    }
+                    PlayerChip(Icons.Filled.Bookmark, "Bookmark") { bookmarkOpen = true }
+                    PlayerChip(Icons.Filled.PlaylistPlay, "Queue") { queueOpen = true }
+                    PlayerChip(
+                        if (item?.favorite == true) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        "Favourite", item?.favorite == true,
+                    ) { item?.let { viewModel.toggleFavorite(it) } }
+                    PlayerChip(Icons.Filled.Info, "Information") { infoOpen = true }
+                    PlayerChip(Icons.Filled.Share, "Share") {
+                        item?.let { shareVideo(context, it) }
+                    }
+                    PlayerChip(Icons.Filled.Edit, "Rename") { renameOpen = true }
+                    PlayerChip(Icons.Filled.Info, "Help") { helpOpen = true }
+                    PlayerChip(Icons.Filled.Edit, "Customise") { customiseOpen = true }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = connection::previous, enabled = snapshot.hasPreviousMediaItem) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = Color.White)
+                    }
+                    IconButton(onClick = connection::next, enabled = snapshot.hasNextMediaItem) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = Color.White)
+                    }
+                    TextButton(onClick = {
+                        connection.setPlaybackSpeed(nextPlaybackSpeed(snapshot.playbackSpeed))
+                    }) { Text("${snapshot.playbackSpeed}×", color = Color.White) }
+                    IconButton(onClick = connection::cycleRepeatMode) {
+                        Icon(
+                            Icons.Filled.Repeat,
+                            contentDescription = "Repeat: ${repeatModeLabel(snapshot.repeatMode)}",
+                            tint = if (snapshot.repeatMode == Player.REPEAT_MODE_OFF) Color(0xFF9A9A9A) else Mint,
+                        )
+                    }
+                    IconButton(onClick = connection::toggleShuffle) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (snapshot.shuffleModeEnabled) Mint else Color(0xFF9A9A9A),
+                        )
+                    }
+                    TextButton(
+                        onClick = { seekAdjacentCue(-1) },
+                        enabled = subtitle != null &&
+                            (subtitleMode == SubtitleMode.SIDECAR || subtitleMode == SubtitleMode.CUSTOM),
+                    ) { Text("‹ Cue", color = Color.White) }
+                    TextButton(
+                        onClick = { seekAdjacentCue(1) },
+                        enabled = subtitle != null &&
+                            (subtitleMode == SubtitleMode.SIDECAR || subtitleMode == SubtitleMode.CUSTOM),
+                    ) { Text("Cue ›", color = Color.White) }
+                }
+                if (snapshot.errorMessage != null || snapshot.warning != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            snapshot.errorMessage ?: snapshot.warning.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (snapshot.errorMessage != null) MaterialTheme.colorScheme.error else Color(0xFFBDBDBD),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (snapshot.isConnected && snapshot.errorMessage != null && retryItem != null) {
+                            TextButton(onClick = connection::retry) { Text("Retry", color = Mint) }
+                        }
+                    }
+                }
+                pipMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Mint) }
             }
         }
     }
+
+    if (decoderOpen) {
+        AlertDialog(
+            onDismissRequest = { decoderOpen = false },
+            title = { Text("Decoder") },
+            text = {
+                Column {
+                    listOf(
+                        DecoderMode.HW to "HW — hardware decoder (battery friendly)",
+                        DecoderMode.HW_PLUS to "HW+ — hardware + extra decoders (recommended)",
+                        DecoderMode.SW to "SW — software decoder (fixes stubborn files, more battery)",
+                    ).forEach { (mode, label) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    viewModel.updateSettings { it.copy(decoderMode = mode) }
+                                    decoderOpen = false
+                                    gestureFeedback = "Decoder ${mode.name.replace('_', '+')} — reopen video to apply"
+                                }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            RadioButton(
+                                selected = appSettings.decoderMode == mode,
+                                onClick = {
+                                    viewModel.updateSettings { it.copy(decoderMode = mode) }
+                                    decoderOpen = false
+                                },
+                            )
+                            Text(label, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    Text(
+                        "For files that still fail (AVI/WMV/RM/DTS), turn on the VLC Engine chip.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { decoderOpen = false }) { Text("Close") } },
+        )
+    }
+    if (audioDelayOpen) {
+        AlertDialog(
+            onDismissRequest = { audioDelayOpen = false },
+            title = { Text("Audio delay (A/V sync)") },
+            text = {
+                Column {
+                    Text("${appSettings.audioDelayMs} ms")
+                    Slider(
+                        value = appSettings.audioDelayMs.toFloat(),
+                        onValueChange = { value ->
+                            val delay = (value / 50f).toInt() * 50L
+                            viewModel.updateSettings { it.copy(audioDelayMs = delay) }
+                            connection.setAudioDelay(delay)
+                        },
+                        valueRange = -2000f..2000f,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            val delay = (appSettings.audioDelayMs - 100L).coerceAtLeast(-2000L)
+                            viewModel.updateSettings { it.copy(audioDelayMs = delay) }
+                            connection.setAudioDelay(delay)
+                        }) { Text("-100ms") }
+                        TextButton(onClick = {
+                            viewModel.updateSettings { it.copy(audioDelayMs = 0L) }
+                            connection.setAudioDelay(0L)
+                        }) { Text("Reset") }
+                        TextButton(onClick = {
+                            val delay = (appSettings.audioDelayMs + 100L).coerceAtMost(2000L)
+                            viewModel.updateSettings { it.copy(audioDelayMs = delay) }
+                            connection.setAudioDelay(delay)
+                        }) { Text("+100ms") }
+                    }
+                    Text(
+                        "Positive = audio later, negative = audio earlier. Useful for Bluetooth earbuds.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { audioDelayOpen = false }) { Text("Done") } },
+        )
+    }
+    if (dualOpen) {
+        AlertDialog(
+            onDismissRequest = { dualOpen = false },
+            title = { Text("Dual subtitles + translation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Primary subtitle shows at the bottom. Load a second subtitle " +
+                            "file (SRT/VTT/ASS) to show it at the top at the same time.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = {
+                        dualOpen = false
+                        secondSubtitlePicker.launch(arrayOf("*/*"))
+                    }) { Text(if (secondSubtitle == null) "Load second subtitle" else "Change second subtitle") }
+                    if (secondSubtitle != null) {
+                        TextButton(onClick = {
+                            secondSubtitle = null
+                            translatedSecondText = null
+                        }) { Text("Turn off second subtitle") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = translateSecond,
+                            onCheckedChange = { translateSecond = it },
+                        )
+                        Text(
+                            " Translate second subtitle to Hindi (offline, model downloads once)",
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dualOpen = false }) { Text("Close") } },
+        )
+    }
+    if (ratioOpen) {
+        AlertDialog(
+            onDismissRequest = { ratioOpen = false },
+            title = { Text("Video ratio") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    val options: List<Triple<String, Int?, Float?>> = listOf(
+                        Triple("Fit (original)", AspectRatioFrameLayout.RESIZE_MODE_FIT, null),
+                        Triple("Fill screen (crop)", AspectRatioFrameLayout.RESIZE_MODE_ZOOM, null),
+                        Triple("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL, null),
+                        Triple("16:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 16f / 9f),
+                        Triple("4:3", AspectRatioFrameLayout.RESIZE_MODE_FILL, 4f / 3f),
+                        Triple("21:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 21f / 9f),
+                        Triple("1:1", AspectRatioFrameLayout.RESIZE_MODE_FILL, 1f),
+                        Triple("9:16", AspectRatioFrameLayout.RESIZE_MODE_FILL, 9f / 16f),
+                    )
+                    options.forEach { (label, mode, aspect) ->
+                        TextButton(
+                            onClick = {
+                                if (mode != null) resizeMode = mode
+                                customAspect = aspect
+                                gestureFeedback = label
+                                ratioOpen = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(label, modifier = Modifier.fillMaxWidth()) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { ratioOpen = false }) { Text("Close") } },
+        )
+    }
+    if (speedOpen) {
+        AlertDialog(
+            onDismissRequest = { speedOpen = false },
+            title = { Text("Playback speed") },
+            text = {
+                Column {
+                    listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f).forEach { speed ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    connection.setPlaybackSpeed(speed)
+                                    speedOpen = false
+                                }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            RadioButton(
+                                selected = snapshot.playbackSpeed == speed,
+                                onClick = {
+                                    connection.setPlaybackSpeed(speed)
+                                    speedOpen = false
+                                },
+                            )
+                            Text("${speed}×", modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { speedOpen = false }) { Text("Close") } },
+        )
+    }
+    if (sleepOpen) {
+        AlertDialog(
+            onDismissRequest = { sleepOpen = false },
+            title = { Text("Sleep timer") },
+            text = {
+                Column {
+                    listOf(5, 10, 15, 30, 45, 60, 90).forEach { minutes ->
+                        TextButton(
+                            onClick = {
+                                connection.setSleepTimer(minutes)
+                                gestureFeedback = "Sleep timer: $minutes min"
+                                sleepOpen = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("$minutes minutes", modifier = Modifier.fillMaxWidth()) }
+                    }
+                    TextButton(
+                        onClick = {
+                            connection.setSleepTimer(null)
+                            gestureFeedback = "Sleep timer off"
+                            sleepOpen = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Off", modifier = Modifier.fillMaxWidth()) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { sleepOpen = false }) { Text("Close") } },
+        )
+    }
+    if (customiseOpen) {
+        val allChips = listOf(
+            "night" to "Night Mode", "ratio" to "Ratio", "shuffle" to "Shuffle",
+            "loop" to "Loop", "mute" to "Mute", "sleep" to "Sleep Timer",
+            "ab" to "A-B Repeat", "mirror" to "Mirror Mode", "flip" to "Vertical Flip",
+            "audiofx" to "Audio Effect", "eq" to "Equalizer", "speed" to "Speed",
+            "shot" to "Screenshot", "audioonly" to "Audio Only",
+            "rotate" to "Rotate", "lock" to "Lock",
+        )
+        AlertDialog(
+            onDismissRequest = { customiseOpen = false },
+            title = { Text("Customise items") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    allChips.forEach { (id, label) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    val next = if (id in hiddenChips) hiddenChips - id else hiddenChips + id
+                                    viewModel.updateSettings {
+                                        it.copy(hiddenPlayerChips = next.joinToString(","))
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                        ) {
+                            Checkbox(
+                                checked = id !in hiddenChips,
+                                onCheckedChange = { shown ->
+                                    val next = if (shown) hiddenChips - id else hiddenChips + id
+                                    viewModel.updateSettings {
+                                        it.copy(hiddenPlayerChips = next.joinToString(","))
+                                    }
+                                },
+                            )
+                            Text(label, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { customiseOpen = false }) { Text("Done") } },
+        )
+    }
+
+
+    if (bookmarkOpen && item != null) {
+        val marks = remember(item.id, bookmarkVersion) { viewModel.bookmarks(item.id) }
+        AlertDialog(
+            onDismissRequest = { bookmarkOpen = false },
+            title = { Text("Bookmarks") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (marks.isEmpty()) {
+                        Text(
+                            "No bookmarks yet for this video.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    marks.forEach { mark ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    connection.seekTo(mark)
+                                    bookmarkOpen = false
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(formatDuration(mark), modifier = Modifier.fillMaxWidth()) }
+                            TextButton(onClick = {
+                                viewModel.removeBookmark(item.id, mark)
+                                bookmarkVersion += 1
+                            }) { Text("Delete") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.addBookmark(item.id, snapshot.currentPositionMs)
+                    bookmarkVersion += 1
+                    gestureFeedback = "Bookmark added at ${formatDuration(snapshot.currentPositionMs)}"
+                }) { Text("Add at ${formatDuration(snapshot.currentPositionMs)}") }
+            },
+            dismissButton = { TextButton(onClick = { bookmarkOpen = false }) { Text("Close") } },
+        )
+    }
+    if (queueOpen) {
+        AlertDialog(
+            onDismissRequest = { queueOpen = false },
+            title = { Text("Playing queue") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (queueItems.isEmpty()) {
+                        Text("Queue is empty.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    queueItems.forEachIndexed { index, queueItem ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    onPlayQueue(queueItems, index)
+                                    queueOpen = false
+                                }
+                                .padding(vertical = 8.dp),
+                        ) {
+                            Text(
+                                if (queueItem.id == item?.id) "▶" else "${index + 1}",
+                                color = if (queueItem.id == item?.id) Mint
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(34.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    queueItem.name, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (queueItem.id == item?.id) {
+                                        androidx.compose.ui.text.font.FontWeight.Bold
+                                    } else {
+                                        androidx.compose.ui.text.font.FontWeight.Normal
+                                    },
+                                )
+                                Text(
+                                    videoMetaLine(queueItem),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { queueOpen = false }) { Text("Close") } },
+        )
+    }
+    if (infoOpen) {
+        AlertDialog(
+            onDismissRequest = { infoOpen = false },
+            title = { Text("Information") },
+            text = {
+                Text(
+                    buildString {
+                        appendLine("Name: ${item?.name ?: snapshot.currentTitle ?: "-"}")
+                        appendLine("Quality: ${videoQualityLabel(snapshot)}")
+                        appendLine("Duration: ${formatDuration(snapshot.durationMs)}")
+                        appendLine("Position: ${formatDuration(snapshot.currentPositionMs)}")
+                        if (item != null && item.sizeBytes > 0L) {
+                            appendLine("Size: ${formatBytes(item.sizeBytes)}")
+                        }
+                        appendLine("Speed: ${snapshot.playbackSpeed}×")
+                        appendLine("Decoder: Hardware with automatic software fallback")
+                        appendLine("Queue: ${snapshot.currentMediaItemIndex + 1}/${snapshot.mediaItemCount}")
+                        if (item != null) appendLine("Folder: ${folderLabel(item)}")
+                    },
+                )
+            },
+            confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Close") } },
+        )
+    }
+    if (renameOpen && item != null) {
+        var newName by remember(item.id) { mutableStateOf(item.name) }
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text("Rename") },
+            text = {
+                OutlinedTextField(
+                    value = newName, onValueChange = { newName = it },
+                    label = { Text("Video name in library") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.rename(item, newName)
+                    renameOpen = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Cancel") } },
+        )
+    }
+    if (helpOpen) {
+        AlertDialog(
+            onDismissRequest = { helpOpen = false },
+            title = { Text("Help") },
+            text = {
+                Text(
+                    "• Tap: show/hide controls. Swipe left/right: smooth skip. Long-press: 2×.\n" +
+                        "• Swipe left/right: seek. Left edge: brightness. Right edge: volume.\n" +
+                        "• Smart Enhance: one-tap picture improvement. Enhance panel has AI upscale.\n" +
+                        "• Subtitles: external file, embedded track, or offline AI captions.\n" +
+                        "• Audio/Tracks: choose Hindi/Tamil/other audio tracks.\n" +
+                        "• Decoder: hardware decoding with automatic software fallback — no manual switch needed.\n" +
+                        "• Background play: press Home or use PiP; playback continues.\n" +
+                        "• Cut/trim export is not in this version yet.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { helpOpen = false }) { Text("Close") } },
+        )
+    }
+
 
     panel?.let { currentPanel ->
         AlertDialog(
@@ -1156,4 +2114,108 @@ private fun enterPictureInPicture(context: android.content.Context, onMessage: (
     runCatching {
         host.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
     }.onFailure { onMessage("Picture-in-picture could not be started") }
+}
+
+
+@Composable
+private fun PlayerChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clip(RoundedCornerShape(20.dp))
+            .background(if (active) MintDark else Color(0xFF232323))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Mint, modifier = Modifier.size(17.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(label, color = if (active) Mint else Color.White, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+private fun videoQualityLabel(snapshot: PlayerSnapshot): String {
+    val group = snapshot.tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+    if (group != null) {
+        for (index in 0 until group.length) {
+            if (group.isTrackSelected(index)) {
+                val format = group.getTrackFormat(index)
+                val parts = mutableListOf<String>()
+                if (format.height > 0) parts += "${format.height}p"
+                else if (format.width > 0) parts += "${format.width}×${format.height}"
+                if (format.frameRate > 0f) parts += "${format.frameRate.toInt()} fps"
+                format.sampleMimeType?.substringAfterLast('/')?.uppercase()?.let { parts += it }
+                if (parts.isNotEmpty()) return parts.joinToString("  •  ")
+            }
+        }
+    }
+    return "Offline playback"
+}
+
+
+private fun rotateScreen(context: android.content.Context) {
+    var ctx: android.content.Context? = context
+    while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+    val activity = ctx as? Activity ?: return
+    activity.requestedOrientation =
+        if (activity.resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        ) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+}
+
+/** Saves the current video frame to Pictures/PlayNest. Returns a user message. */
+private fun savePlayerScreenshot(
+    context: android.content.Context,
+    playerView: PlayerView?,
+): String {
+    val surface = playerView?.videoSurfaceView as? android.view.TextureView
+        ?: return "Screenshot is not available for this video"
+    val bitmap = runCatching { surface.bitmap }.getOrNull()
+        ?: return "Screenshot failed — no frame yet"
+    return try {
+        val name = "PlayNest-${System.currentTimeMillis()}.jpg"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                put(
+                    android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_PICTURES + "/PlayNest",
+                )
+            }
+        }
+        val uri = context.contentResolver.insert(
+            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values,
+        ) ?: return "Screenshot failed — storage unavailable"
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+        } ?: return "Screenshot failed — storage unavailable"
+        "Screenshot saved to Pictures/PlayNest"
+    } catch (error: Exception) {
+        "Screenshot failed: ${error.message ?: "unknown error"}"
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+
+private fun shareVideo(context: android.content.Context, item: MediaItemEntity) {
+    runCatching {
+        val uri = android.net.Uri.parse(item.uri)
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "video/*"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            android.content.Intent.createChooser(intent, "Share video"),
+        )
+    }
 }

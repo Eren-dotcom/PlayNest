@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,24 +47,141 @@ data class SubtitleLoadResult(
 )
 
 class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
-    private val dao = PlayNestDatabaseProvider.get(app).mediaDao()
+    private val database = PlayNestDatabaseProvider.get(app)
+    private val dao = database.mediaDao()
+    private val playlistDao = database.playlistDao()
+    private val settingsStore = AppSettingsStore(app)
+    private val _settings = MutableStateFlow(
+        runCatching { settingsStore.load() }.getOrDefault(AppSettings()),
+    )
+    val settings: StateFlow<AppSettings> = _settings
     private val repository = MediaLibraryRepository(app, dao)
     private val modelStore = AiModelStore(app)
     private val whisperDownloader = WhisperModelDownloader(app)
     private val aiCancellation = AtomicBoolean(false)
     private val _importing = MutableStateFlow(false)
     private val _libraryMessage = MutableStateFlow<String?>(null)
-    private val _aiState = MutableStateFlow(AiUiState(models = modelStore.status()))
+    private val _aiState = MutableStateFlow(AiUiState(models = runCatching { modelStore.status() }.getOrDefault(AiModelStatus())))
 
     val aiState: StateFlow<AiUiState> = _aiState
 
-    val items: StateFlow<List<MediaItemEntity>> = dao.observeAll().stateIn(
+    val items: StateFlow<List<MediaItemEntity>> = dao.observeAll()
+        .catch { error ->
+            _libraryMessage.value = "Library could not be read: ${error.message ?: "unknown error"}"
+            emit(emptyList())
+        }
+        .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
     val importing: StateFlow<Boolean> = _importing
     val libraryMessage: StateFlow<String?> = _libraryMessage
+
+    val playlists: StateFlow<List<PlaylistEntity>> = playlistDao.observePlaylists()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val playlistItems: StateFlow<List<PlaylistItemEntity>> = playlistDao.observeAllItems()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        runCatching { settingsStore.save(next) }
+    }
+
+    fun createPlaylist(name: String): String {
+        val id = UUID.randomUUID().toString()
+        val clean = name.trim().ifBlank { "New Playlist" }
+        viewModelScope.launch {
+            runCatching { playlistDao.insertPlaylist(PlaylistEntity(id, clean)) }
+                .onFailure { _libraryMessage.value = "Could not create playlist" }
+        }
+        return id
+    }
+
+    fun renamePlaylist(id: String, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { runCatching { playlistDao.renamePlaylist(id, name.trim()) } }
+    }
+
+    fun deletePlaylist(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                playlistDao.deletePlaylistItems(id)
+                playlistDao.deletePlaylist(id)
+            }
+        }
+    }
+
+    fun addToPlaylist(playlistId: String, item: MediaItemEntity) {
+        viewModelScope.launch {
+            runCatching {
+                val position = playlistDao.maxPosition(playlistId) + 1
+                playlistDao.insertItem(PlaylistItemEntity(playlistId, item.id, position))
+                _libraryMessage.value = "Added to playlist"
+            }.onFailure { _libraryMessage.value = "Could not add to playlist" }
+        }
+    }
+
+    fun removeFromPlaylist(playlistId: String, item: MediaItemEntity) {
+        viewModelScope.launch { runCatching { playlistDao.removeItem(playlistId, item.id) } }
+    }
+
+    fun rename(item: MediaItemEntity, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            runCatching { dao.rename(item.id, name.trim()) }
+            _libraryMessage.value = "Renamed to ${name.trim()}"
+        }
+    }
+
+    private val bookmarkPrefs by lazy {
+        app.getSharedPreferences("playnest_bookmarks", android.content.Context.MODE_PRIVATE)
+    }
+
+    fun bookmarks(itemId: String): List<Long> =
+        (bookmarkPrefs.getString(itemId, "") ?: "")
+            .split(',').mapNotNull { it.toLongOrNull() }.sorted()
+
+    fun addBookmark(itemId: String, positionMs: Long) {
+        val next = (bookmarks(itemId) + positionMs).distinct().sorted()
+        bookmarkPrefs.edit().putString(itemId, next.joinToString(",")).apply()
+    }
+
+    fun removeBookmark(itemId: String, positionMs: Long) {
+        val next = bookmarks(itemId) - positionMs
+        bookmarkPrefs.edit().putString(itemId, next.joinToString(",")).apply()
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            runCatching { dao.clearHistory() }
+            _libraryMessage.value = "Watch history cleared"
+        }
+    }
+
+    fun clearLibrary() {
+        viewModelScope.launch {
+            runCatching { dao.deleteAll() }
+            _libraryMessage.value = "Library cleared. Original videos were not deleted."
+        }
+    }
+
+    /** Bytes used by app-private thumbnails, AI models, captions and enhanced copies. */
+    suspend fun appStorageBytes(): Long = withContext(Dispatchers.IO) {
+        runCatching {
+            app.filesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    fun clearThumbnailCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(app.filesDir, "thumbnails").deleteRecursively() }
+            _libraryMessage.value = "Thumbnail cache cleared"
+        }
+    }
 
     fun importFolder(uri: Uri) {
         viewModelScope.launch {
@@ -80,6 +198,27 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
                 throw error
             } catch (error: Exception) {
                 _libraryMessage.value = error.message ?: "Unable to import this folder"
+            } finally {
+                _importing.value = false
+            }
+        }
+    }
+
+    fun scanDeviceMedia() {
+        viewModelScope.launch {
+            _importing.value = true
+            _libraryMessage.value = null
+            try {
+                val added = repository.scanDeviceMedia()
+                _libraryMessage.value = if (added == 0) {
+                    "Scan complete: no new videos or songs found"
+                } else {
+                    "Scan complete: $added new item${if (added == 1) "" else "s"} added"
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _libraryMessage.value = error.message ?: "Scan failed. Grant media permission and retry."
             } finally {
                 _importing.value = false
             }
@@ -116,7 +255,10 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun delete(item: MediaItemEntity) {
-        viewModelScope.launch { repository.delete(item) }
+        viewModelScope.launch {
+            runCatching { playlistDao.removeMediaEverywhere(item.id) }
+            repository.delete(item)
+        }
     }
 
     suspend fun loadSubtitle(item: MediaItemEntity): SubtitleLoadResult = withContext(Dispatchers.IO) {
@@ -173,6 +315,13 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
         modelId: String,
         precision: WhisperModelPrecision = WhisperModelPrecision.INT8,
     ) {
+        if (_settings.value.wifiOnlyDownloads && !isOnWifi()) {
+            _aiState.value = _aiState.value.copy(
+                message = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change it in Settings → Downloads.",
+                messageIsError = true,
+            )
+            return
+        }
         launchAiTask(
             "Preparing Whisper model download…",
             "Whisper ${precision.label} model downloaded and ready",
@@ -311,6 +460,14 @@ class PlayNestViewModel(private val app: Application) : AndroidViewModel(app) {
             _aiState.value = _aiState.value.copy(stage = "Cancelling…")
         }
     }
+
+    private fun isOnWifi(): Boolean = runCatching {
+        val manager = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val network = manager?.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    }.getOrDefault(false)
 
     private fun launchAiTask(stage: String, successMessage: String, task: suspend () -> Unit) {
         if (_aiState.value.busy) return
