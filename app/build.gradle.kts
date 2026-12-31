@@ -1,3 +1,7 @@
+import java.io.File
+import java.net.URL
+import MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,15 +18,15 @@ val fetchSherpaOnnx by tasks.registering {
     doLast {
         val file = destination.asFile
         file.parentFile.mkdirs()
-        val temporary = java.io.File(file.parentFile, "${file.name}.tmp")
+        val temporary = File(file.parentFile, "${file.name}.tmp")
         try {
-            java.net.URL(sourceUrl).openConnection().apply {
+            URL(sourceUrl).openConnection().apply {
                 connectTimeout = 30_000
                 readTimeout = 60_000
             }.getInputStream().use { input ->
                 temporary.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
             }
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val digest = MessageDigest.getInstance("SHA-256")
                 .digest(temporary.readBytes()).joinToString("") { "%02x".format(it) }
             check(digest == expectedSha256) { "Sherpa ONNX checksum mismatch" }
             check(temporary.renameTo(file)) { "Cannot install Sherpa ONNX AAR" }
